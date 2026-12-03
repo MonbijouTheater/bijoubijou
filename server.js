@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { execFileSync, spawn } = require('node:child_process');
 
 const PORT = Number(process.env.PORT || 3080);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -367,6 +368,29 @@ function auth(req) {
 const clientIp = (req) => { const ra = req.socket.remoteAddress || ''; const local = /^(::1|127\.|::ffff:127\.)/.test(ra); return (local && (req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim())) || ra; };
 const isHttps = (req) => req.headers['x-forwarded-proto'] === 'https' || /"scheme":"https"/.test(String(req.headers['cf-visitor'] || ''));
 // Nach 5 falschen PINs von einer Adresse 15 min Pause; insgesamt höchstens 50 Fehlversuche in 15 min (gegen verteiltes Raten)
+// ---------- Update: neueste Version von GitHub holen und neu starten ----------
+const git = (...a) => execFileSync('git', a, { cwd: __dirname, encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
+const gitOr = (fallback, ...a) => { try { return git(...a); } catch { return fallback; } };
+const START_HEAD = gitOr('', 'rev-parse', 'HEAD');
+function updateCheck() {
+  if (!START_HEAD) throw new Error('Kein Git-Ordner – Update hier nicht möglich. Bitte einmal „bijoubijou starten“ doppelklicken.');
+  if (gitOr('', 'branch', '--show-current') !== 'main') throw new Error('Diese Kopie ist nicht auf „main“ (z. B. „Version ausprobieren“) – hier kein Update.');
+  try { git('fetch', '-q', 'origin', 'main'); } catch { throw new Error('Neue Version nicht abrufbar (kein Internet oder keine GitHub-Anmeldung).'); }
+  const fmt = (h) => gitOr('', 'log', '-1', '--format=%h %s (%cd)', '--date=format:%d.%m.%Y %H:%M', h);
+  const news = gitOr('', 'log', '--format=%s', 'HEAD..origin/main').split('\n').filter(Boolean);
+  return { current: fmt('HEAD'), running: START_HEAD.slice(0, 7), news, pending: gitOr('', 'rev-parse', 'HEAD') !== START_HEAD };
+}
+function restartServer() {
+  for (const c of clients) c.end();
+  server.close(() => {
+    // Startdatei mit Schleife (BB_RESTART=1) startet bei Code 75 neu; sonst selbst einen neuen Prozess starten
+    if (process.env.BB_RESTART) process.exit(75);
+    spawn(process.execPath, process.argv.slice(1), { cwd: process.cwd(), env: { ...process.env, BB_CHILD: '1' }, stdio: 'inherit' }).unref();
+    process.exit(0);
+  });
+  server.closeAllConnections();
+}
+
 const LOGIN_WIN = 15 * 60000, fails = new Map(); let allFails = [];
 function loginBlocked(ip) {
   const t = Date.now(), f = (fails.get(ip) || []).filter(x => t - x < LOGIN_WIN); fails.set(ip, f); allFails = allFails.filter(x => t - x < LOGIN_WIN);
@@ -631,6 +655,20 @@ const server = http.createServer(async (req, res) => {
       if (mpf && req.method === 'DELETE' && need(admin)) { run('DELETE FROM performances WHERE id=?', mpf[1]); broadcast({ type: 'shifts' }); return json(res, 200, { ok: true }); }
       if (p === '/api/performances/import' && req.method === 'POST' && need(admin)) { const r = await importSpielplan(me.id); broadcast({ type: 'shifts' }); return json(res, 200, r); }
 
+      // --- Update ---
+      if (p === '/api/update' && need(admin)) {
+        const info = updateCheck();
+        if (req.method === 'GET') return json(res, 200, info);
+        if (req.method === 'POST') {
+          if (info.news.length) { try { git('merge', '-q', '--ff-only', 'origin/main'); } catch (e) { throw new Error('Update nicht möglich: lokale Änderungen im Ordner. ' + String(e.stderr || '').trim()); } }
+          if (gitOr('', 'rev-parse', 'HEAD') === START_HEAD) return json(res, 200, { updated: false, current: info.current });
+          log(me.id, 'update', gitOr('', 'log', '-1', '--format=%h %s'));
+          broadcast({ type: 'reload' });
+          json(res, 200, { updated: true, news: info.news });
+          return setTimeout(restartServer, 300);
+        }
+      }
+
       // --- Einstellungen ---
       if (p === '/api/settings' && req.method === 'PUT' && need(admin)) {
         if (body.rules) { setSetting('rules', { ...setting('rules'), ...body.rules }); regenerateShifts(me.id); }
@@ -656,4 +694,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// Nach einem Neustart kann der alte Prozess den Port noch kurz belegen: ein paar Sekunden erneut versuchen
+let listenTries = 0;
+server.on('error', (e) => { if (e.code === 'EADDRINUSE' && process.env.BB_CHILD && ++listenTries < 20) return setTimeout(() => server.listen(PORT), 500); throw e; });
 server.listen(PORT, () => console.log(`bijoubijou läuft auf http://localhost:${PORT}  (Admin-PIN beim ersten Start: 1234)`));

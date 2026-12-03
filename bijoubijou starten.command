@@ -61,4 +61,11 @@ echo
 echo "Zum Beenden dieses Fenster schließen oder Ctrl+C drücken."
 echo "Solange dieses Fenster offen ist, geht der Mac nicht in den Ruhezustand."
 ( sleep 2; open "http://localhost:$PORT" ) &
-PORT=$PORT caffeinate -i node server.js
+caffeinate -i -w $$ &
+# Der Update-Knopf in den Einstellungen beendet den Server mit Code 75: dann hier gleich neu starten
+export BB_RESTART=1
+while true; do
+  PORT=$PORT node server.js
+  [ $? -eq 75 ] || break
+  echo; echo "Update eingespielt: $(git log --oneline -1 2>/dev/null) – bijoubijou startet neu …"
+done

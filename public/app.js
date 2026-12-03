@@ -37,7 +37,15 @@ async function boot() {
   await loadShifts();
   render();
   const es = new EventSource('/api/events');
-  es.onmessage = async (e) => { const m = JSON.parse(e.data); if (m.type === 'shifts') { await loadShifts(); render(); } else if (m.type === 'people' || m.type === 'settings') { Object.assign(S, await api('/bootstrap')); await loadShifts(); render(); } else if (m.type === 'chat' && S.view === 'chat') renderView(); };
+  es.onmessage = async (e) => { const m = JSON.parse(e.data); if (m.type === 'shifts') { await loadShifts(); render(); } else if (m.type === 'people' || m.type === 'settings') { Object.assign(S, await api('/bootstrap')); await loadShifts(); render(); } else if (m.type === 'chat' && S.view === 'chat') renderView(); else if (m.type === 'reload') { es.close(); reloadWhenBack(); } };
+}
+// Nach einem Update startet der Server neu: warten, bis er wieder antwortet, dann Seite neu laden
+async function reloadWhenBack() {
+  if (reloadWhenBack.busy) return; reloadWhenBack.busy = true;
+  toast('Neue Version wird geladen …');
+  await new Promise(ok => setTimeout(ok, 1500));
+  for (let i = 0; i < 40; i++) { try { if ((await fetch('/api/me', { cache: 'no-store' })).ok) return location.reload(); } catch { } await new Promise(ok => setTimeout(ok, 1000)); }
+  toast('Server antwortet nicht – bitte „bijoubijou starten“ erneut doppelklicken.', true);
 }
 async function loadShifts() { const r = await api('/shifts'); S.shifts = r.shifts; S.availability = r.availability; S.budget = r.budget || {}; }
 const budgetOf = (pid, date) => S.budget[`${pid}:${date.slice(0, 7)}`] || { level: 'ok', hours: 0 };
@@ -352,7 +360,8 @@ function viewSettings(m) {
   const r = S.rules, s = S.season;
   const sel = (ph) => `<select><option ${ph === 'start' ? 'selected' : ''}>start</option><option ${ph === 'ende' ? 'selected' : ''}>ende</option></select>`;
   function clRow(c) { return `<tr><td><select>${S.gewerke.map(g => `<option value="${g.id}" ${g.id === c.gewerk_id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></td><td>${sel(c.phase)}</td><td><input value="${esc(c.text)}"></td><td><button class="small danger" onclick="this.closest('tr').remove()">✕</button></td></tr>`; }
-  m.innerHTML = `<div class="card"><h2>Gewerke / Positionen</h2><p class="mute">Neue Zeile = neues Gewerk. Vorlauf = Minuten vor dem ersten Stück des Tages. Ende = Minuten nach dem letzten Stück (leer = Ende des Arbeitstags, z. B. Kasse 30). Soll = Standardbesetzung je Schicht; ★ = Spitzentage.</p>
+  m.innerHTML = `<div class="card up-card"><h2>Update</h2><p class="mute" id="upInfo">Prüfe, ob es eine neue Version gibt …</p><button class="primary" id="upGo">Aktualisieren und neu laden</button></div>
+    <div class="card"><h2>Gewerke / Positionen</h2><p class="mute">Neue Zeile = neues Gewerk. Vorlauf = Minuten vor dem ersten Stück des Tages. Ende = Minuten nach dem letzten Stück (leer = Ende des Arbeitstags, z. B. Kasse 30). Soll = Standardbesetzung je Schicht; ★ = Spitzentage.</p>
     <table id="gwt"><tr><th>Name</th><th>Kurz</th><th>€/h</th><th>Vorlauf</th><th>Ende nach letztem Stück</th><th>Soll Tag</th><th>Soll Abend</th><th>Soll ★</th><th>Farbe</th><th>Aktiv</th></tr>${S.gewerke.map(g => gwRow(g)).join('')}</table><button class="small" id="gwAdd" style="margin-top:6px">+ Gewerk</button> <button class="primary" id="gwSave">Gewerke speichern</button></div>
     <div class="card"><h2>Regeln</h2><div class="row">
       <div class="grow"><label>Saison von</label><input id="rS" type="date" value="${s.start}"></div><div class="grow"><label>bis</label><input id="rE" type="date" value="${s.end}"></div>
@@ -367,11 +376,27 @@ function viewSettings(m) {
     ${importCard()}
     <div class="card"><h2>Daten</h2><a href="/api/backup">Backup herunterladen (SQLite)</a> <span class="mute">– regelmäßig sichern, die Datei liegt im Ordner data/.</span></div>`;
   bindImport();
+  bindUpdate();
   $('#clAdd').onclick = () => $('#clt').insertAdjacentHTML('beforeend', clRow({ gewerk_id: S.gewerke[0]?.id, phase: 'start', text: '' }));
   $('#clSave').onclick = async () => { const checklist = [...document.querySelectorAll('#clt tr')].slice(1).map(tr => { const [g, ph, t] = tr.querySelectorAll('select,input'); return { gewerk_id: Number(g.value), phase: ph.value, text: t.value.trim() }; }).filter(c => c.text); await api('/settings', { method: 'PUT', body: { checklist } }); toast('gespeichert'); };
   $('#gwAdd').onclick = () => $('#gwt').insertAdjacentHTML('beforeend', gwRow({ name: '', short: '', rate: 15, lead_min: 30, end_after_last: null, demand_day: 0, demand_eve: 1, demand_eve_peak: 1, color: '#6b46c1', active: 1 }));
   $('#gwSave').onclick = async () => { const gewerke = [...document.querySelectorAll('#gwt tr')].slice(1).map((tr, i) => { const v = [...tr.querySelectorAll('input,select')].map(x => x.type === 'checkbox' ? (x.checked ? 1 : 0) : x.value); return { id: Number(tr.dataset.id) || undefined, name: v[0], short: v[1], rate: Number(v[2]), lead_min: Number(v[3]), end_after_last: v[4] === '' ? null : Number(v[4]), demand_day: Number(v[5]), demand_eve: Number(v[6]), demand_eve_peak: Number(v[7]), color: v[8], active: v[9], sort: i }; }).filter(g => g.name); await api('/settings', { method: 'PUT', body: { gewerke } }); toast('gespeichert'); };
   $('#rSave').onclick = async () => { await api('/settings', { method: 'PUT', body: { season: { start: $('#rS').value, end: $('#rE').value }, rules: { day_cutoff: $('#rCut').value, play_min: Number($('#rPlay').value), after_min: Number($('#rAfter').value), after_min_floor: Number($('#rAfterMin').value), split_min: Number($('#rSplit').value), max_shift_min: Number($('#rMaxShift').value), split_mode: $('#rMode').value, pause_min: Number($('#rPause').value), minijob_2026: Number($('#rM26').value), minijob_2027: Number($('#rM27').value), max_day_h: Number($('#rMax').value), peak_from: $('#rPf').value, peak_to: $('#rPt').value, peak_days: [...document.querySelectorAll('[data-pd]:checked')].map(c => Number(c.dataset.pd)), swap_mode: $('#rSwap').value, adl_fixed_until: $('#rAdlFix').value || '', exclusive_days: $('#rExcl').value.split(',').map(x => x.trim()).filter(Boolean), free_day: $('#rFree').value === '1' } } }); toast('gespeichert'); };
+}
+function bindUpdate() {
+  const info = $('#upInfo'), btn = $('#upGo');
+  api('/update').then(u => {
+    if (!info.isConnected) return;
+    info.innerHTML = `Installiert: <b>${esc(u.current)}</b><br>` + (u.news.length ? `<b>${u.news.length} neue Änderung${u.news.length > 1 ? 'en' : ''} verfügbar:</b><ul class="up-list">${u.news.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : u.pending ? 'Neue Version liegt schon im Ordner, ist aber noch nicht gestartet.' : 'Du bist auf dem neuesten Stand.');
+  }).catch(e => { if (info.isConnected) info.textContent = e.message; });
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = 'Wird aktualisiert …';
+    try {
+      const r = await api('/update', { method: 'POST' });
+      if (!r.updated) { toast('Schon auf dem neuesten Stand'); btn.disabled = false; btn.textContent = 'Aktualisieren und neu laden'; return; }
+      reloadWhenBack();
+    } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = 'Aktualisieren und neu laden'; }
+  };
 }
 const gwRow = (g) => `<tr data-id="${g.id || ''}"><td><input value="${esc(g.name)}"></td><td><input value="${esc(g.short)}" style="width:50px"></td><td><input type="number" step="0.5" value="${g.rate}" style="width:65px"></td><td><input type="number" value="${g.lead_min}" style="width:65px"></td><td><input type="number" value="${g.end_after_last ?? ''}" placeholder="Arbeitstag" style="width:85px"></td><td><input type="number" value="${g.demand_day}" style="width:55px"></td><td><input type="number" value="${g.demand_eve}" style="width:55px"></td><td><input type="number" value="${g.demand_eve_peak}" style="width:55px"></td><td><input type="color" value="${g.color}" style="width:45px;padding:2px"></td><td><input type="checkbox" ${g.active ? 'checked' : ''} style="width:auto"></td></tr>`;
 
