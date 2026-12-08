@@ -268,57 +268,39 @@ function personStats(pid, month) {
   return { hours: Math.round(hours * 10) / 10, pay: Math.round(pay * 100) / 100, lines, warnings };
 }
 
-// ---------- Spielplan-Import (maerchenhuetten.com) ----------
+// ---------- Spielplan-Import (GitHub: MonbijouTheater/monbijou-feeds, aus Billeto, alle 6 h aktualisiert) ----------
+const FEED_URL = 'https://raw.githubusercontent.com/MonbijouTheater/monbijou-feeds/main/docs/events.json';
+const FEED_AUDIENCE = { schule: 'Kinder', familie: 'Familie', erwachsene: 'Erwachsene' };
 async function importSpielplan(pid) {
-  const season = setting('season');
-  const found = []; const seen = new Set(); let netError = '';
-  for (let page = 1; page <= 20; page++) {
-    const url = page === 1 ? 'https://maerchenhuetten.com/spielplan/' : `https://maerchenhuetten.com/spielplan/page/${page}/`;
-    let html;
-    try {
-      const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (Macintosh) bijoubijou/1.0' }, signal: AbortSignal.timeout(20000) });
-      if (!r.ok) { if (page === 1) netError = `Seite antwortet mit Fehler ${r.status}`; break; }
-      html = await r.text();
-    } catch (e) { if (page === 1) netError = `maerchenhuetten.com nicht erreichbar (${e.cause?.code || e.name || e.message}) – Internetverbindung prüfen`; break; }
-    // Titel steht in <h2>, die Stücke darin sind einzeln verlinkt: erst den Titel zu einer Zeile machen, dann alle Tags entfernen
-    const text = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '')
-      .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, (_, x) => '\n@@H2 ' + x.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ') + ' @@/H2\n').replace(/<[^>]+>/g, '\n')
-      .replace(/&amp;/g, '&').replace(/&#8211;|&ndash;/g, '–').replace(/&#038;/g, '&').replace(/&quot;/g, '"').replace(/&#8217;/g, '’').replace(/&nbsp;/g, ' ');
-    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-    let cur = null, n = 0;
-    for (let i = 0; i < lines.length; i++) {
-      const l = lines[i];
-      const md = l.match(/^(?:Mo|Di|Mi|Do|Fr|Sa|So)[a-z]*\.?,?\s*(\d{1,2})\.(\d{1,2})\.?(\d{4})?/);
-      if (md) { cur = { d: md[1].padStart(2, '0'), m: md[2].padStart(2, '0'), y: md[3] }; continue; }
-      const mt = l.match(/^(\d{1,2}):(\d{2})\s*Uhr/);
-      if (mt && cur) { cur.t = mt[1].padStart(2, '0') + ':' + mt[2]; continue; }
-      const mh = l.match(/@@H2\s*(.*?)\s*@@\/H2/);
-      if (mh && cur && cur.t) {
-        const title = mh[1].replace(/\s+/g, ' ').trim();
-        const rest = lines.slice(i + 1, i + 6).join(' ');
-        const audience = /Nur für Erwachsene/i.test(rest) ? 'Erwachsene' : /Familienvorstellung|Kinder und Familien/i.test(rest) ? 'Familie' : /Zu Gast/i.test(rest) ? 'Gastspiel' : (toMin(cur.t) < 12 * 60 ? 'Kinder' : 'Erwachsene');
-        let y = cur.y || (cur.m >= '07' ? season.start.slice(0, 4) : season.end.slice(0, 4));
-        const date = `${y}-${cur.m}-${cur.d}`;
-        const key = date + cur.t + title;
-        if (!seen.has(key)) { seen.add(key); found.push({ date, time: cur.t, title, audience }); n++; }
-        cur.t = null;
-      }
-    }
-    if (!n) break;
+  let feed, netError = '';
+  try {
+    const r = await fetch(FEED_URL, { headers: { 'user-agent': 'bijoubijou/1.0' }, cache: 'no-store', signal: AbortSignal.timeout(20000) });
+    if (r.ok) feed = await r.json(); else netError = `Spielplan-Feed antwortet mit Fehler ${r.status}`;
+  } catch (e) { netError = `Spielplan-Feed auf GitHub nicht erreichbar (${e.cause?.code || e.name || e.message}) – Internetverbindung prüfen`; }
+  const found = []; const seen = new Set();
+  for (const e of feed?.events || []) {
+    const m = String(e.start || '').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/), title = String(e.title || '').replace(/\s+/g, ' ').trim();
+    if (!m || !title) continue;
+    const audience = FEED_AUDIENCE[e.audience] || (/Zu Gast/i.test(e.subtitle || '') ? 'Gastspiel' : 'Erwachsene');
+    const key = m[1] + m[2] + title;
+    if (!seen.has(key)) { seen.add(key); found.push({ date: m[1], time: m[2], title, audience }); }
   }
-  if (!found.length) return { ok: false, error: netError || 'Seite erreichbar, aber keine Termine erkannt (Aufbau der Seite geändert?). Bitte Spielplan per CSV einspielen.' };
-  // Abgleich: im Zeitraum der Webseite gilt die Webseite. Früher eingelesene Vorstellungen, die dort nicht mehr stehen
+  if (feed && !found.length) netError = 'Feed erreichbar, aber ohne Termine. Bitte später erneut versuchen oder Spielplan per CSV einspielen.';
+  if (!found.length) return { ok: false, error: netError };
+  // Abgleich: im Zeitraum des Feeds gilt der Feed. Früher eingelesene Vorstellungen, die dort nicht mehr stehen
   // (abgesagt, verschoben, Titel anders geschrieben), werden entfernt; von Hand oder per CSV eingetragene bleiben.
+  // Der Feed enthält nur kommende Termine: heute und früher wird nichts entfernt
+  const tomorrow = addDays(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }), 1);
   const d0 = found.reduce((a, f) => f.date < a ? f.date : a, found[0].date), d1 = found.reduce((a, f) => f.date > a ? f.date : a, found[0].date);
   const keep = new Set(found.map(f => f.date + f.time + f.title));
-  const stale = all("SELECT id,date,time,title FROM performances WHERE source='import' AND date>=? AND date<=?", d0, d1).filter(p => !keep.has(p.date + p.time + p.title));
+  const stale = all("SELECT id,date,time,title FROM performances WHERE source='import' AND date>=? AND date<=?", d0 > tomorrow ? d0 : tomorrow, d1).filter(p => !keep.has(p.date + p.time + p.title));
   for (const p of stale) run('DELETE FROM performances WHERE id=?', p.id);
   const ins = q('INSERT OR IGNORE INTO performances(date,time,title,audience,source) VALUES(?,?,?,?,?)');
   let added = 0; found.forEach(f => { if (ins.run(f.date, f.time, f.title, f.audience, 'import').changes) added++; });
   planCache.clear();
   const created = regenerateShifts(pid);
   log(pid, 'spielplan.import', `${found.length} gelesen, ${added} neu, ${stale.length} entfernt, ${created} Schichten neu`);
-  return { ok: true, read: found.length, added, removed: stale.length, shifts: created, from: d0, to: d1 };
+  return { ok: true, read: found.length, added, removed: stale.length, shifts: created, from: d0, to: d1, generated: feed.generated };
 }
 
 // Einmalige Umstellung auf die feste Zeitlogik (Vorläufe, Kassenende, Nachlauf, Schichtteilung)
