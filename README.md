@@ -45,7 +45,7 @@ Zugang von außen wie bei Pratomat über Tailscale (oder Cloudflare Tunnel). Die
 
 ## Spielplan aktuell halten
 
-- **Spielplan → „Spielplan aktualisieren (Billeto-Feed)“** holt alle kommenden Termine aus `events.json` im GitHub-Repo [MonbijouTheater/monbijou-feeds](https://github.com/MonbijouTheater/monbijou-feeds) (wird dort alle 6 Stunden aus Billeto erzeugt). Im Zeitraum des Feeds gilt der Feed: neue Vorstellungen kommen dazu, abgesagte verschwinden ab morgen; von Hand oder per CSV eingetragene bleiben. Ist der Feed nicht erreichbar, meldet die App das – dann CSV nutzen.
+- **Spielplan → „Aus „Spielplan neu“ aktualisieren“** liest die Google-Tabelle „Spielplan neu“. Das private Repo `MonbijouTheater/monbijou-intern` wandelt sie stündlich in `spielplan.json` um. Zuerst kommt eine Vorschau (neue Termine, wegfallende Termine, geänderte Titel), übernommen wird erst nach Bestätigung. Geändert wird nur ab morgen; von Hand oder per CSV eingetragene Vorstellungen bleiben. Darstellernamen werden nicht übernommen. Zugang: die GitHub-Anmeldung des Macs (`gh auth login`) oder ein Fine-grained Token mit Lesezugriff auf „Contents“ des Repos, einzutragen über den Button „GitHub-Zugang“.
 - **CSV einfügen:** Zeilen `2027-01-20;19:00;Rumpelstilzchen & Ayşenbrödel;Erwachsene`.
 - Danach „Plan → Aus Spielplan aktualisieren“, falls Schichten noch fehlen. Von Hand geänderte Schichten (Zeiten/Besetzung) werden dabei nicht überschrieben.
 - Saisonende in den Einstellungen verlängern, wenn über den 31.01. hinaus gespielt wird.

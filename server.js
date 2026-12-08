@@ -268,39 +268,66 @@ function personStats(pid, month) {
   return { hours: Math.round(hours * 10) / 10, pay: Math.round(pay * 100) / 100, lines, warnings };
 }
 
-// ---------- Spielplan-Import (GitHub: MonbijouTheater/monbijou-feeds, aus Billeto, alle 6 h aktualisiert) ----------
-const FEED_URL = 'https://raw.githubusercontent.com/MonbijouTheater/monbijou-feeds/main/docs/events.json';
-const FEED_AUDIENCE = { schule: 'Kinder', familie: 'Familie', erwachsene: 'Erwachsene' };
-async function importSpielplan(pid) {
-  let feed, netError = '';
-  try {
-    const r = await fetch(FEED_URL, { headers: { 'user-agent': 'bijoubijou/1.0' }, cache: 'no-store', signal: AbortSignal.timeout(20000) });
-    if (r.ok) feed = await r.json(); else netError = `Spielplan-Feed antwortet mit Fehler ${r.status}`;
-  } catch (e) { netError = `Spielplan-Feed auf GitHub nicht erreichbar (${e.cause?.code || e.name || e.message}) – Internetverbindung prüfen`; }
-  const found = []; const seen = new Set();
-  for (const e of feed?.events || []) {
-    const m = String(e.start || '').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/), title = String(e.title || '').replace(/\s+/g, ' ').trim();
-    if (!m || !title) continue;
-    const audience = FEED_AUDIENCE[e.audience] || (/Zu Gast/i.test(e.subtitle || '') ? 'Gastspiel' : 'Erwachsene');
-    const key = m[1] + m[2] + title;
-    if (!seen.has(key)) { seen.add(key); found.push({ date: m[1], time: m[2], title, audience }); }
+// ---------- Spielplan-Import: Google-Tabelle „Spielplan neu“ über GitHub (MonbijouTheater/monbijou-intern, stündlich) ----------
+// Das Repo ist privat: Zugang über gespeicherten Schlüssel, GITHUB_TOKEN oder die GitHub-Anmeldung dieses Macs (gh).
+const SP_URL = 'https://api.github.com/repos/MonbijouTheater/monbijou-intern/contents/spielplan.json?ref=main';
+function githubToken() {
+  const t = setting('github_token', '') || process.env.GITHUB_TOKEN;
+  if (t) return t;
+  for (const gh of ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']) { try { const x = execFileSync(gh, ['auth', 'token'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); if (x) return x; } catch { } }
+  return '';
+}
+const SP_GAST = /Theatersport|Knack den Fall|Stand ?Up|Shakesp|Christmas Carol/i, SP_SONDER = /Vermietung|Party|Variet/i;
+function spAudience(t, title) {
+  const hut = { Jacob: 'Jacobhütte', Willhelm: 'Wilhelmhütte', Wilhelm: 'Wilhelmhütte' }[t.ort] || t.ort;
+  const kind = SP_SONDER.test(title) ? 'Sonderfall' : SP_GAST.test(title) ? 'Gastspiel' : t.uhrzeit < '11:00' ? 'Kinder (Schule/Kita)' : / K$| K &|Kind\.|Kinder/.test(title) || t.uhrzeit < '17:00' ? 'Familie' : 'Erwachsene';
+  return [hut, kind].filter(Boolean).join(' · ');
+}
+async function loadSpielplanNeu() {
+  const token = githubToken();
+  if (!token) throw new Error('Kein GitHub-Zugang für den Spielplan. Bitte Zugangsschlüssel eintragen (Button „GitHub-Zugang“).');
+  let r;
+  try { r = await fetch(SP_URL, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github.raw+json', 'user-agent': 'bijoubijou' }, signal: AbortSignal.timeout(20000) }); }
+  catch (e) { throw new Error(`GitHub nicht erreichbar (${e.cause?.code || e.name || e.message}) – Internetverbindung prüfen`); }
+  if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('GitHub verweigert den Zugriff auf „monbijou-intern“. Bitte einen gültigen Zugangsschlüssel eintragen (Button „GitHub-Zugang“).');
+  if (!r.ok) throw new Error(`GitHub antwortet mit Fehler ${r.status}`);
+  const data = await r.json();
+  const found = [], seen = new Set();
+  for (const t of data.termine || []) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t.datum || '') || !/^\d{2}:\d{2}$/.test(t.uhrzeit || '')) continue;
+    const title = (t.stuecke || []).map(x => String(x.titel || '').trim()).filter(Boolean).join(' & ') || 'Stück offen';
+    const key = t.datum + t.uhrzeit + title;
+    if (!seen.has(key)) { seen.add(key); found.push({ date: t.datum, time: t.uhrzeit, title, audience: spAudience(t, title) }); }
   }
-  if (feed && !found.length) netError = 'Feed erreichbar, aber ohne Termine. Bitte später erneut versuchen oder Spielplan per CSV einspielen.';
-  if (!found.length) return { ok: false, error: netError };
-  // Abgleich: im Zeitraum des Feeds gilt der Feed. Früher eingelesene Vorstellungen, die dort nicht mehr stehen
-  // (abgesagt, verschoben, Titel anders geschrieben), werden entfernt; von Hand oder per CSV eingetragene bleiben.
-  // Der Feed enthält nur kommende Termine: heute und früher wird nichts entfernt
+  if (!found.length) throw new Error('„Spielplan neu“ enthält keine Termine – nichts geändert.');
+  return { found, stand: data.stand };
+}
+// dry = nur vergleichen. Heute und früher bleibt alles, wie es ist (gelaufene Schichten und Stunden ändern sich nicht).
+async function importSpielplan(pid, dry) {
+  let src; try { src = await loadSpielplanNeu(); } catch (e) { return { ok: false, error: e.message }; }
   const tomorrow = addDays(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }), 1);
-  const d0 = found.reduce((a, f) => f.date < a ? f.date : a, found[0].date), d1 = found.reduce((a, f) => f.date > a ? f.date : a, found[0].date);
+  const found = src.found.filter(f => f.date >= tomorrow);
   const keep = new Set(found.map(f => f.date + f.time + f.title));
-  const stale = all("SELECT id,date,time,title FROM performances WHERE source='import' AND date>=? AND date<=?", d0 > tomorrow ? d0 : tomorrow, d1).filter(p => !keep.has(p.date + p.time + p.title));
+  const existing = all("SELECT id,date,time,title,source FROM performances WHERE date>=?", tomorrow);
+  const have = new Set(existing.map(p => p.date + p.time + p.title));
+  // Von Hand oder per CSV eingetragene Vorstellungen bleiben; alles andere richtet sich nach der Tabelle
+  const stale = existing.filter(p => p.source === 'import' && !keep.has(p.date + p.time + p.title));
+  const add = found.filter(f => !have.has(f.date + f.time + f.title));
+  const fmt = p => `${p.date} ${p.time} ${p.title}`;
+  if (dry) {
+    // Für die Vorschau: Titeländerungen zur selben Zeit nicht als „neu + entfällt“ zählen
+    const oldTimes = new Set(existing.map(p => p.date + p.time)), newTimes = new Set(found.map(f => f.date + f.time));
+    const addReal = add.filter(f => !oldTimes.has(f.date + f.time)), goneReal = stale.filter(p => !newTimes.has(p.date + p.time));
+    return { ok: true, dry: true, read: found.length, added: add.length, removed: stale.length, renamed: add.length - addReal.length, addList: addReal.map(fmt), removeList: goneReal.map(fmt), stand: src.stand };
+  }
   for (const p of stale) run('DELETE FROM performances WHERE id=?', p.id);
   const ins = q('INSERT OR IGNORE INTO performances(date,time,title,audience,source) VALUES(?,?,?,?,?)');
-  let added = 0; found.forEach(f => { if (ins.run(f.date, f.time, f.title, f.audience, 'import').changes) added++; });
+  const upd = q("UPDATE performances SET audience=? WHERE date=? AND time=? AND title=? AND source='import'");
+  let added = 0; found.forEach(f => { if (ins.run(f.date, f.time, f.title, f.audience, 'import').changes) added++; else upd.run(f.audience, f.date, f.time, f.title); });
   planCache.clear();
   const created = regenerateShifts(pid);
-  log(pid, 'spielplan.import', `${found.length} gelesen, ${added} neu, ${stale.length} entfernt, ${created} Schichten neu`);
-  return { ok: true, read: found.length, added, removed: stale.length, shifts: created, from: d0, to: d1, generated: feed.generated };
+  log(pid, 'spielplan.import', `Spielplan neu (Stand ${src.stand}): ${found.length} ab morgen, ${added} neu, ${stale.length} entfernt, ${created} Schichten neu`);
+  return { ok: true, read: found.length, added, removed: stale.length, shifts: created, stand: src.stand };
 }
 
 // Einmalige Umstellung auf die feste Zeitlogik (Vorläufe, Kassenende, Nachlauf, Schichtteilung)
@@ -635,7 +662,8 @@ const server = http.createServer(async (req, res) => {
       }
       const mpf = p.match(/^\/api\/performances\/(\d+)$/);
       if (mpf && req.method === 'DELETE' && need(admin)) { run('DELETE FROM performances WHERE id=?', mpf[1]); broadcast({ type: 'shifts' }); return json(res, 200, { ok: true }); }
-      if (p === '/api/performances/import' && req.method === 'POST' && need(admin)) { const r = await importSpielplan(me.id); broadcast({ type: 'shifts' }); return json(res, 200, r); }
+      if (p === '/api/performances/import' && req.method === 'POST' && need(admin)) { const r = await importSpielplan(me.id, !!body.dry); if (!body.dry) broadcast({ type: 'shifts' }); return json(res, 200, r); }
+      if (p === '/api/performances/token' && req.method === 'PUT' && need(admin)) { setSetting('github_token', String(body.token || '').trim()); log(me.id, 'spielplan.token', body.token ? 'gesetzt' : 'entfernt'); return json(res, 200, { ok: true }); }
 
       // --- Update ---
       if (p === '/api/update' && need(admin)) {
