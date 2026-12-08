@@ -47,7 +47,7 @@
     'Abbrechen': 'Cancel', 'zeigen': 'show', 'Bearbeiten': 'Edit', 'Admin': 'Admin', 'Leitung': 'Management', 'leitung': 'management', 'minijob': 'mini-job', 'werkstudent': 'working student',
     'Zugang: Link zur App + persönliche PIN weitergeben.': 'Access: pass on the link to the app plus a personal PIN.',
     // Spielplan
-    'Von maerchenhuetten.com einlesen': 'Import from maerchenhuetten.com', 'CSV einfügen': 'Paste CSV', '+ Vorstellung': '+ Performance', 'Heute': 'Today', 'Löschen ': 'Delete',
+    'Spielplan aktualisieren (Billeto-Feed)': 'Update schedule (Billeto feed)', 'CSV einfügen': 'Paste CSV', '+ Vorstellung': '+ Performance', 'Heute': 'Today', 'Löschen ': 'Delete',
     // Einstellungen
     'Gewerke / Positionen': 'Trades / positions', 'Kurz': 'Short', '€/h': '€/h', 'Vorlauf': 'Lead time', 'Ende nach letztem Stück': 'End after last show', 'Soll Tag': 'Target day', 'Soll Abend': 'Target evening', 'Soll ★': 'Target ★', 'Farbe': 'Colour',
     '+ Gewerk': '+ Trade', 'Gewerke speichern': 'Save trades', 'Regeln': 'Rules', 'Saison von': 'Season from', 'bis': 'to', 'Tag/Abend-Grenze': 'Day/evening cut-off', 'Spieldauer letztes Stück (min)': 'Running time of last show (min)', 'Nachlauf nach Ende des letzten Stücks (min)': 'Wrap-up after end of last show (min)',

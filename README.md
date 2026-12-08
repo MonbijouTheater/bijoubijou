@@ -45,7 +45,7 @@ Zugang von außen wie bei Pratomat über Tailscale (oder Cloudflare Tunnel). Die
 
 ## Spielplan aktuell halten
 
-- **Spielplan → „Von maerchenhuetten.com einlesen“** liest alle Seiten des Online-Spielplans und legt neue Vorstellungen und Schichten an (bestehende bleiben). Der Leser geht nach dem Textaufbau der Seite (Wochentag + Datum, „HH:MM Uhr“, Titel als Überschrift). Wenn die Seite umgebaut wird, meldet die App „keine Termine erkannt“ – dann CSV nutzen.
+- **Spielplan → „Spielplan aktualisieren (Billeto-Feed)“** holt alle kommenden Termine aus `events.json` im GitHub-Repo [MonbijouTheater/monbijou-feeds](https://github.com/MonbijouTheater/monbijou-feeds) (wird dort alle 6 Stunden aus Billeto erzeugt). Im Zeitraum des Feeds gilt der Feed: neue Vorstellungen kommen dazu, abgesagte verschwinden ab morgen; von Hand oder per CSV eingetragene bleiben. Ist der Feed nicht erreichbar, meldet die App das – dann CSV nutzen.
 - **CSV einfügen:** Zeilen `2027-01-20;19:00;Rumpelstilzchen & Ayşenbrödel;Erwachsene`.
 - Danach „Plan → Aus Spielplan aktualisieren“, falls Schichten noch fehlen. Von Hand geänderte Schichten (Zeiten/Besetzung) werden dabei nicht überschrieben.
 - Saisonende in den Einstellungen verlängern, wenn über den 31.01. hinaus gespielt wird.
