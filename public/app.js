@@ -341,7 +341,7 @@ async function viewSpielplan(m) {
   S.spStart ||= today();
   const days = Array.from({ length: 5 }, (_, i) => addDays(S.spStart, i));
   const n = days.reduce((c, d) => c + (byDate[d]?.length || 0), 0);
-  m.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Spielplan</h2>${isAdmin() ? `<button class="right small" id="imp" title="Termine aus Billeto über den GitHub-Feed monbijou-feeds (wird alle 6 Stunden aktualisiert)">Spielplan aktualisieren (Billeto-Feed)</button><button class="small" id="csv">CSV einfügen</button><button class="small" id="addP">+ Vorstellung</button>` : ''}</div>
+  m.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Spielplan</h2>${isAdmin() ? `<button class="right small" id="imp" title="Termine aus der Google-Tabelle „Spielplan neu“ (über GitHub monbijou-intern, stündlich aktualisiert)">Aus „Spielplan neu“ aktualisieren</button><button class="small" id="ghTok" title="Zugangsschlüssel für das private GitHub-Repo monbijou-intern">GitHub-Zugang</button><button class="small" id="csv">CSV einfügen</button><button class="small" id="addP">+ Vorstellung</button>` : ''}</div>
     <p class="mute">Aus dem Spielplan entstehen die Schichten automatisch: Arbeitsbeginn = erstes Stück − größter Vorlauf, Arbeitsende = Ende des letzten Stücks (Beginn + ${S.rules.play_min ?? 60} min) + ${S.rules.after_min} min Nachlauf (Kasse: eigene Regel je Gewerk). Dauert der Arbeitstag mehr als ${S.rules.split_min / 60} h, wird er geteilt (${{ half: 'in zwei gleich lange Hälften', pause: 'an einer langen Pause, sonst in Hälften', off: 'nie' }[S.rules.split_mode || 'half']}; einstellbar unter „Einstellungen → Regeln“).</p>
     <div class="plan-controls"><button id="spPrev">‹</button><button id="spToday" class="small">Heute</button><button id="spNext">›</button><b>${fmtD(days[0])} – ${fmtD(days[4])}</b><span class="mute">${n} Vorstellungen · ${perfs.length} gesamt</span></div>
     <div class="sp-week">${days.map(d => `<div class="sp-day ${d === today() ? 'today' : ''}"><div class="sp-h">${fmtD(d)}</div>${(byDate[d] || []).map(p => `<div class="sp-ev"><div class="sp-time">${esc(p.time)}${isAdmin() ? ` <a href="#" data-delp="${p.id}" style="color:var(--bad)" title="Löschen">✕</a>` : ''}</div><div class="sp-title">${esc(p.title)}</div>${p.audience ? `<div class="mute">${esc(p.audience)}</div>` : ''}</div>`).join('') || '<div class="empty">–</div>'}</div>`).join('')}</div></div>`;
@@ -349,7 +349,19 @@ async function viewSpielplan(m) {
   $('#spNext').onclick = () => { S.spStart = addDays(S.spStart, 5); renderView(); };
   $('#spToday').onclick = () => { S.spStart = today(); renderView(); };
   if (!isAdmin()) return;
-  $('#imp').onclick = async () => { toast('Lese Spielplan…'); try { const r = await api('/performances/import', { method: 'POST' }); if (r.ok) { toast(`${r.read} gelesen, ${r.added} neu, ${r.removed} entfernt, ${r.shifts} Schichten angelegt${r.generated ? ` · Feed-Stand ${fmtTs(r.generated)}` : ''}`); renderView(); } else toast(r.error, true); } catch (e) { toast(e.message, true); } };
+  $('#imp').onclick = async () => {
+    toast('Lese „Spielplan neu“ …');
+    try {
+      const d = await api('/performances/import', { method: 'POST', body: { dry: true } });
+      if (!d.ok) return toast(d.error, true);
+      if (!d.added && !d.removed) return toast(`Spielplan ist aktuell (Stand ${fmtTs(d.stand)})`);
+      const list = (t, l) => l.length ? `\n\n${t}:\n` + l.slice(0, 15).join('\n') + (l.length > 15 ? `\n… und ${l.length - 15} weitere` : '') : '';
+      if (!confirm(`„Spielplan neu“ (Stand ${fmtTs(d.stand)}), ab morgen:\n${d.addList.length} Termine neu, ${d.removeList.length} Termine entfallen, ${d.renamed} Titel geändert (gleiche Zeit).${list('Neu', d.addList)}${list('Entfällt', d.removeList)}\n\nÜbernehmen? Die Schichten werden danach neu berechnet; von Hand geänderte Schichten bleiben.`)) return;
+      const r = await api('/performances/import', { method: 'POST' });
+      if (r.ok) { toast(`${r.added} neu, ${r.removed} entfernt, ${r.shifts} Schichten angelegt`); renderView(); } else toast(r.error, true);
+    } catch (e) { toast(e.message, true); }
+  };
+  $('#ghTok').onclick = async () => { const token = prompt('GitHub-Zugangsschlüssel (Fine-grained Token mit Lesezugriff auf „Contents“ von MonbijouTheater/monbijou-intern).\nLeer lassen = Anmeldung dieses Macs (gh) verwenden.'); if (token === null) return; await api('/performances/token', { method: 'PUT', body: { token } }); toast(token ? 'Zugang gespeichert' : 'Zugang entfernt'); };
   $('#csv').onclick = async () => { const csv = prompt('Zeilen im Format JJJJ-MM-TT;HH:MM;Titel;Zielgruppe (eine pro Zeile, mit Umbruch einfügen):'); if (!csv) return; const r = await api('/performances', { method: 'POST', body: { csv } }); toast(`${r.added} Termine, ${r.shifts} Schichten neu`); renderView(); };
   $('#addP').onclick = async () => { const date = prompt('Datum JJJJ-MM-TT'); if (!date) return; const time = prompt('Uhrzeit HH:MM'); const title = prompt('Titel'); const audience = prompt('Zielgruppe (Kinder/Familie/Erwachsene/Gastspiel)', 'Erwachsene'); await api('/performances', { method: 'POST', body: { date, time, title, audience } }); renderView(); };
   m.querySelectorAll('[data-delp]').forEach(a => a.onclick = async (e) => { e.preventDefault(); await api('/performances/' + a.dataset.delp, { method: 'DELETE' }); renderView(); });
