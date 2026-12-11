@@ -403,6 +403,8 @@ if (!get("SELECT 1 FROM settings WHERE key='zeitlogik_v5'")) {
 if (!get("SELECT 1 FROM settings WHERE key='tausch_v1'")) { run("UPDATE assignments SET status='tausch' WHERE status='frei' AND person_id IS NOT NULL"); setSetting('tausch_v1', true); }
 for (const m of setting('hours_locked', [])) freezeMonth(m, true); // schon gesperrte Monate festschreiben (fehlende Werte)
 if (!get("SELECT 1 FROM settings WHERE key='checkin_since'")) setSetting('checkin_since', berlinNow().date); // ab hier wird „ohne Check-in“ markiert
+// Einmalig: Personal arbeitet erst ab 14.12.2026 mit der App (unter Einstellungen änderbar)
+if (!get("SELECT 1 FROM settings WHERE key='checkin_since_v2'")) { if (setting('checkin_since') < '2026-12-14') setSetting('checkin_since', '2026-12-14'); setSetting('checkin_since_v2', true); }
 if (setting('needs_generate')) { regenerateShifts(null); setSetting('needs_generate', false); }
 
 
@@ -508,7 +510,7 @@ const server = http.createServer(async (req, res) => {
       // --- Stammdaten ---
       if (p === '/api/bootstrap') {
         const people = all('SELECT id,name,phone,email,role,employment,budget_month,budget_week,gewerke,main_gewerke,fixed,aliases,available_from,available_until,notes,active FROM people ORDER BY name').map(x => ({ ...x, gewerke: JSON.parse(x.gewerke || '[]'), main_gewerke: JSON.parse(x.main_gewerke || '[]'), phone: admin || x.id === me.id ? x.phone : (x.phone ? x.phone : ''), email: admin || x.id === me.id ? x.email : '' }));
-        return json(res, 200, { me: { ...me, pin: undefined, weak_pin: me.role === 'admin' && me.pin === '1234', gewerke: JSON.parse(me.gewerke || '[]') }, people, gewerke: all('SELECT * FROM gewerke ORDER BY sort'), season: setting('season'), rules: setting('rules'), checklist: all('SELECT * FROM checklist ORDER BY gewerk_id,phase,sort') });
+        return json(res, 200, { me: { ...me, pin: undefined, weak_pin: me.role === 'admin' && me.pin === '1234', gewerke: JSON.parse(me.gewerke || '[]') }, people, gewerke: all('SELECT * FROM gewerke ORDER BY sort'), season: setting('season'), rules: setting('rules'), checkin_since: setting('checkin_since'), checklist: all('SELECT * FROM checklist ORDER BY gewerk_id,phase,sort') });
       }
 
       // --- Plan ---
@@ -766,6 +768,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/settings' && req.method === 'PUT' && need(admin)) {
         if (body.rules) { setSetting('rules', { ...setting('rules'), ...body.rules }); regenerateShifts(me.id); }
         if (body.season) setSetting('season', { ...setting('season'), ...body.season });
+        if (body.checkin_since !== undefined) { if (!/^\d{4}-\d{2}-\d{2}$/.test(body.checkin_since)) return json(res, 400, { error: 'Bitte ein Datum wählen' }); setSetting('checkin_since', body.checkin_since); }
         if (body.gewerke) for (const g of body.gewerke) { if (g.id) run('UPDATE gewerke SET name=?,short=?,rate=?,lead_min=?,lead_handover_min=?,end_after_last=?,split_min=?,demand_day=?,demand_eve=?,demand_eve_peak=?,color=?,sort=?,active=? WHERE id=?', g.name, g.short, g.rate, g.lead_min, g.lead_handover_min ?? 0, g.end_after_last ?? null, g.split_min ?? null, g.demand_day, g.demand_eve, g.demand_eve_peak, g.color, g.sort ?? 0, g.active ?? 1, g.id); else { const r = run('INSERT INTO gewerke(name,short,rate,lead_min,lead_handover_min,end_after_last,split_min,demand_day,demand_eve,demand_eve_peak,color,sort) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', g.name, g.short, g.rate, g.lead_min, g.lead_handover_min ?? 0, g.end_after_last ?? null, g.split_min ?? null, g.demand_day, g.demand_eve, g.demand_eve_peak, g.color || '#666', g.sort ?? 99); for (const s of all('SELECT id FROM shifts')) run('INSERT OR IGNORE INTO demand VALUES(?,?,0)', s.id, Number(r.lastInsertRowid)); } }
         if (body.checklist) { run('DELETE FROM checklist'); body.checklist.forEach((c, i) => run('INSERT INTO checklist(gewerk_id,text,phase,sort) VALUES(?,?,?,?)', c.gewerk_id, c.text, c.phase || 'start', i)); }
         log(me.id, 'settings', Object.keys(body).join(',')); broadcast({ type: 'settings' }); return json(res, 200, { ok: true });
