@@ -41,7 +41,8 @@ Zugang von außen wie bei Pratomat über Tailscale (oder Cloudflare Tunnel). Die
 4. Du teilst unter **Plan** per Klick auf eine Schicht ein (Person wählen). Namen mit gelber/roter Wellenlinie sind über 85 % bzw. über ihrem Monatsbudget oder der Minijob-Grenze.
 5. **Tausch:** Wer nicht kann, klickt in seiner Schicht „Tausch anbieten“. Die Person **bleibt eingeteilt** (Stunden, Kalender, Besetzung), bis jemand mit passender Qualifikation die Schicht unter „Offen“ übernimmt – ADL ↔ ADL, BA ↔ BA, Kasse ↔ Einlass. Wer übernimmt, bekommt dieselben Zeiten; Überschneidungen mit eigenen Schichten am selben Tag werden abgelehnt. Angebot und Übernahme erscheinen im Chat und im Protokoll; das Angebot lässt sich zurückziehen, solange niemand übernommen hat.
 6. Am Spieltag: **Checkliste** je Gewerk abhaken, **Aufgaben** erledigen, ADL schreibt den **Schichtbericht** (Besucher, Kasse, Vorkommnisse). Ist-Zeiten können pro Einsatz nachgetragen werden („Zeiten“).
-7. Monatsende: **Stunden** → CSV für die Lohnabrechnung.
+6b. **Ein- und Auschecken:** Am Schichttag zeigt **Mein Plan** oben „Heute“ mit dem Knopf „Ich bin da“ (ab 30 min vor der Kommzeit) und später „Feierabend“. Es zählt die Uhrzeit des Servers; wer früher kommt, dem zählt die Zeit ab Kommzeit laut Plan. Wer das Auschecken vergisst, bekommt das Planende. Nach dem Einchecken kann nur noch die Produktion die Zeiten ändern. Unter **Stunden** sind Abweichungen über 15 min, „nicht ausgecheckt“ und „ohne Check-in“ gelb markiert.
+7. Monatsende: **Stunden** prüfen → „Monat freigeben & sperren“ (danach kann niemand die Zeiten des Monats mehr ändern, die Freigabe lässt sich aufheben) → CSV für die Lohnabrechnung (mit Spalten „Erfassung“ und „Hinweis“).
 
 ## Spielplan aktuell halten
 
@@ -55,7 +56,7 @@ Zugang von außen wie bei Pratomat über Tailscale (oder Cloudflare Tunnel). Die
 - Arbeitstag je Tag aus dem Spielplan: erstes Stück = frühester Beginn, letztes Stück = spätester Beginn. Beginn = erstes Stück − größter Vorlauf (ADL, 2:00 h), Ende = Ende des letzten Stücks (Beginn + Spieldauer, Standard 60 min) + Nachlauf (Standard 90 min).
 - Feste Vorläufe vor dem ersten Stück: ADL 2:00 h, Einlass 1:00 h, BA 1:00 h, Kasse 1:15 h. Die Kasse endet 30 Minuten nach Beginn des letzten Stücks (Spalte „Ende nach letztem Stück“ je Gewerk, leer = Ende des Arbeitstags). Alles in den Einstellungen änderbar.
 - Dauert der Arbeitstag mehr als 360 min (Einstellung), wird er geteilt (Tagschicht = erster Teil, Abendschicht = zweiter). Einstellung „Arbeitstag teilen“: *in zwei gleich lange Hälften* (Standard), *an einer langen Pause zwischen den Stücken* (ab 180 min zwischen zwei Stückbeginnen; jeder Block bekommt eigenen Beginn/Ende und eigene Vorläufe, sonst Hälften) oder *nie teilen*. Änderungen gelten sofort für alle nicht von Hand geänderten Schichten; einzelne Tage lassen sich unter „Zeiten/Besetzung“ von Hand anpassen. Gewerke, die in einer Schichthälfte nicht gebraucht werden, bekommen dort Soll 0. Kommzeit/Ende jedes Gewerks werden auf die Schicht zugeschnitten.
-- Stunden = Kommzeit bis Ende des Gewerks in der Schicht (oder eingetragene Ist-Zeiten). Betrag = Stunden × Stundensatz des Gewerks.
+- Stunden = Kommzeit bis Ende des Gewerks in der Schicht (oder Check-in/Feierabend bzw. eingetragene Ist-Zeiten). Betrag = Stunden × Stundensatz des Gewerks.
 - Warnungen: Minijob-Grenze (603 € in 2026, 633 € ab 2027), Monatsbudget, mehr als 10 h an einem Tag. Sonn- und Feiertage werden in der Stundenliste markiert.
 - Werkstudent:innen: Budget pro Woche in den Stammdaten pflegen (20 h in der Vorlesungszeit).
 
