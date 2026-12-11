@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Schichtplanung Märchenhütten Monbijoupark",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
+  "scripts": { "start": "node server.js", "test": "node --test" },
   "engines": { "node": ">=22.5" },
   "license": "UNLICENSED",
   "private": true
