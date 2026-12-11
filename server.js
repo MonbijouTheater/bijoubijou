@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS reports(shift_id INTEGER PRIMARY KEY, person_id INTEG
 CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, ts TEXT, person_id INTEGER, action TEXT, detail TEXT);
 `);
 
-for (const sql of ['ALTER TABLE gewerke ADD COLUMN end_after_last INTEGER', "ALTER TABLE people ADD COLUMN fixed INTEGER DEFAULT 0", "ALTER TABLE people ADD COLUMN main_gewerke TEXT DEFAULT '[]'", "ALTER TABLE people ADD COLUMN aliases TEXT DEFAULT ''", "ALTER TABLE people ADD COLUMN available_from TEXT DEFAULT ''", "ALTER TABLE people ADD COLUMN available_until TEXT DEFAULT ''", 'ALTER TABLE assignments ADD COLUMN plan_end TEXT', 'ALTER TABLE gewerke ADD COLUMN split_min INTEGER']) {
+for (const sql of ['ALTER TABLE gewerke ADD COLUMN end_after_last INTEGER', "ALTER TABLE people ADD COLUMN fixed INTEGER DEFAULT 0", "ALTER TABLE people ADD COLUMN main_gewerke TEXT DEFAULT '[]'", "ALTER TABLE people ADD COLUMN aliases TEXT DEFAULT ''", "ALTER TABLE people ADD COLUMN available_from TEXT DEFAULT ''", "ALTER TABLE people ADD COLUMN available_until TEXT DEFAULT ''", 'ALTER TABLE assignments ADD COLUMN plan_end TEXT', 'ALTER TABLE gewerke ADD COLUMN split_min INTEGER', 'ALTER TABLE assignments ADD COLUMN checkin_ts TEXT', 'ALTER TABLE assignments ADD COLUMN checkout_ts TEXT']) {
   try { db.exec(sql); } catch (e) { /* Spalte existiert schon */ }
 }
 const q = (sql) => db.prepare(sql);
@@ -92,6 +92,10 @@ for (const p of all("SELECT id,name,role FROM people WHERE pin IS NULL OR TRIM(p
 
 // ---------- Zeitlogik ----------
 const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+// Ein-/Auschecken: Datum und Uhrzeit in Berlin, gesperrte (abgerechnete) Monate
+const berlinNow = () => { const d = new Date(); return { date: d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }), hm: d.toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hour12: false }) }; };
+const monthLocked = (date) => setting('hours_locked', []).includes(String(date).slice(0, 7));
+const minDiff = (x, y) => ((toMin(x) - toMin(y) + 720 + 1440) % 1440) - 720; // x minus y in Minuten, über Mitternacht
 const toT = (m) => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const dow = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
@@ -261,11 +265,17 @@ const planner = require('./planer.js')({ all, get, run, setting, shiftView, gwWi
 function personStats(pid, month) {
   const rows = all(`SELECT a.*,s.date,s.start,s.end,s.kind,g.rate,g.name gname,g.id gid,g.lead_min,g.end_after_last FROM assignments a JOIN shifts s ON s.id=a.shift_id JOIN gewerke g ON g.id=a.gewerk_id
     WHERE a.person_id=? AND a.status!='frei' ${month ? 'AND substr(s.date,1,7)=?' : ''} ORDER BY s.date,s.start`, ...(month ? [pid, month] : [pid]));
-  let hours = 0, pay = 0; const days = {};
+  let hours = 0, pay = 0; const days = {}; const today = berlinNow().date, since = setting('checkin_since', today);
   const lines = rows.map(r => {
     const s = { id: r.shift_id, date: r.date, start: r.start, end: r.end, kind: r.kind }, gw = { id: r.gid, lead_min: r.lead_min, end_after_last: r.end_after_last };
     const h = hoursOf(s, gw, r); hours += h; pay += h * r.rate; days[r.date] = (days[r.date] || 0) + h;
-    return { date: r.date, kind: r.kind, gewerk: r.gname, arrive: arrival(s, gw, r), end: r.actual_end || endOf(s, gw, r), hours: h, rate: r.rate, pay: Math.round(h * r.rate * 100) / 100, holiday: isHoliday(r.date) };
+    const pa = arrival(s, gw, r), pe = endOf(s, gw, r), flags = [];
+    if (r.checkin_ts && !r.checkout_ts && r.date < today) flags.push('nicht ausgecheckt – Planende zählt');
+    if (r.actual_start && minDiff(r.actual_start, pa) > 15) flags.push(`gekommen ${r.actual_start} statt ${pa}`);
+    if (r.actual_end && Math.abs(minDiff(r.actual_end, pe)) > 15) flags.push(`Ende ${r.actual_end} statt ${pe}`);
+    if (!r.checkin_ts && !r.actual_start && !r.actual_end && r.date >= since && r.date < today) flags.push('ohne Check-in');
+    return { date: r.date, kind: r.kind, gewerk: r.gname, arrive: pa, start: r.actual_start || pa, end: r.actual_end || pe, hours: h, rate: r.rate, pay: Math.round(h * r.rate * 100) / 100, holiday: isHoliday(r.date),
+      source: r.checkin_ts ? 'checkin' : r.actual_start || r.actual_end ? 'manuell' : 'plan', checkin: !!r.checkin_ts, checkout: !!r.checkout_ts, flags };
   });
   const rules = setting('rules');
   const warnings = [];
@@ -376,6 +386,7 @@ if (!get("SELECT 1 FROM settings WHERE key='zeitlogik_v5'")) {
 }
 // Einmalige Umstellung: freigegebene Schichten bleiben bei der Person, bis jemand übernimmt
 if (!get("SELECT 1 FROM settings WHERE key='tausch_v1'")) { run("UPDATE assignments SET status='tausch' WHERE status='frei' AND person_id IS NOT NULL"); setSetting('tausch_v1', true); }
+if (!get("SELECT 1 FROM settings WHERE key='checkin_since'")) setSetting('checkin_since', berlinNow().date); // ab hier wird „ohne Check-in“ markiert
 if (setting('needs_generate')) { regenerateShifts(null); setSetting('needs_generate', false); }
 
 
@@ -570,6 +581,28 @@ const server = http.createServer(async (req, res) => {
         const a = get('SELECT * FROM assignments WHERE id=?', ma[1]); if (!a) return json(res, 404, {});
         const s = get('SELECT * FROM shifts WHERE id=?', a.shift_id); const gw = get('SELECT name,short FROM gewerke WHERE id=?', a.gewerk_id);
         if (!admin && a.person_id !== me.id) return json(res, 403, { error: 'Nicht deine Schicht' });
+        if (monthLocked(s.date) && (req.method === 'DELETE' || ['times', 'checkin', 'checkout'].includes(body.action))) return json(res, 400, { error: 'Dieser Monat ist abgerechnet und gesperrt. Die Produktion kann die Freigabe unter „Stunden“ aufheben.' });
+        if (req.method === 'PUT' && (body.action === 'checkin' || body.action === 'checkout')) { // Ein-/Auschecken mit der Uhrzeit des Servers
+          if (a.person_id !== me.id) return json(res, 403, { error: 'Ein- und Auschecken kann nur die Person selbst' });
+          if (a.status === 'frei') return json(res, 400, { error: 'Diese Schicht ist frei' });
+          const g = get('SELECT * FROM gewerke WHERE id=?', a.gewerk_id), n = berlinNow(), plan = toMin(arrival(s, g, a)); let pe = toMin(endOf(s, g, a)); if (pe <= plan) pe += 1440;
+          let cur = toMin(n.hm); if (n.date === addDays(s.date, 1)) cur += 1440; else if (n.date !== s.date) return json(res, 400, { error: body.action === 'checkin' ? 'Einchecken geht nur am Schichttag' : 'Auschecken geht nur am Schichttag – es zählt das Planende' });
+          if (body.action === 'checkin') {
+            if (a.checkin_ts) return json(res, 400, { error: 'Du bist schon eingecheckt' });
+            if (cur < plan - 30) return json(res, 400, { error: `Einchecken geht ab ${toT(plan - 30)} (30 Min. vor deiner Kommzeit ${toT(plan)})` });
+            if (cur > pe) return json(res, 400, { error: 'Die Schicht ist schon vorbei – bitte der Produktion Bescheid geben' });
+            const start = cur < plan ? toT(plan) : toT(cur % 1440); // früher kommen zählt ab Kommzeit laut Plan
+            run('UPDATE assignments SET actual_start=?,checkin_ts=? WHERE id=?', start, now(), a.id);
+            log(me.id, 'shift.checkin', `${gw.name} ${s.date} (${s.kind}) eingecheckt ${n.hm}, zählt ab ${start}`);
+          } else {
+            if (!a.checkin_ts) return json(res, 400, { error: 'Bitte zuerst einchecken' });
+            if (a.checkout_ts) return json(res, 400, { error: 'Du bist schon ausgecheckt' });
+            const st = toMin(a.actual_start || toT(plan)), end = toT(Math.max(cur, st >= plan - 30 ? st : st + 1440) % 1440);
+            run('UPDATE assignments SET actual_end=?,checkout_ts=? WHERE id=?', end, now(), a.id);
+            log(me.id, 'shift.checkout', `${gw.name} ${s.date} (${s.kind}) ausgecheckt ${end}`);
+          }
+          broadcast({ type: 'shifts' }); return json(res, 200, { ok: true });
+        }
         if (req.method === 'DELETE') { run('DELETE FROM assignments WHERE id=?', a.id); log(me.id, 'shift.unassign', `${gw.name} ${s.date} (${s.kind}) entfernt`); broadcast({ type: 'shifts' }); return json(res, 200, { ok: true }); }
         if (req.method === 'PUT') {
           if (body.action === 'release') { // zum Tausch anbieten: Person bleibt eingeteilt, bis jemand übernimmt
@@ -584,7 +617,8 @@ const server = http.createServer(async (req, res) => {
             run("UPDATE assignments SET status='fest',note='' WHERE id=?", a.id); log(me.id, 'shift.withdraw', `${gw.name} ${s.date} (${s.kind}) nicht mehr zum Tausch`);
           }
           else if (body.action === 'approve' && need(admin)) { run("UPDATE assignments SET status='fest' WHERE id=?", a.id); log(me.id, 'shift.approve', `${gw.name} ${s.date}`); }
-          else if (body.action === 'times') { run('UPDATE assignments SET arrive=?,actual_start=?,actual_end=? WHERE id=?', body.arrive || null, body.actual_start || null, body.actual_end || null, a.id); log(me.id, 'shift.times', `${gw.name} ${s.date}: ${body.actual_start || '-'}–${body.actual_end || '-'}`); }
+          else if (body.action === 'times') {
+            if (!admin && a.checkin_ts) return json(res, 400, { error: 'Nach dem Einchecken ändert nur die Produktion die Zeiten' }); run('UPDATE assignments SET arrive=?,actual_start=?,actual_end=? WHERE id=?', body.arrive || null, body.actual_start || null, body.actual_end || null, a.id); log(me.id, 'shift.times', `${gw.name} ${s.date}: ${body.actual_start || '-'}–${body.actual_end || '-'}`); }
           broadcast({ type: 'shifts' }); return json(res, 200, { ok: true });
         }
       }
@@ -645,12 +679,18 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/hours') {
         const month = url.searchParams.get('month');
         const ids = admin ? all('SELECT id,name,employment,budget_month,fixed FROM people WHERE active=1 ORDER BY name') : [{ id: me.id, name: me.name, employment: me.employment, budget_month: me.budget_month, fixed: me.fixed }];
-        return json(res, 200, ids.map(pp => { const st = personStats(pp.id, month); return { ...pp, ...st, budget_month: pp.fixed ? st.hours : pp.budget_month }; })); // fix: Budget = Summe der Schichten
+        const locked = monthLocked(month);
+        return json(res, 200, ids.map(pp => { const st = personStats(pp.id, month); return { ...pp, ...st, locked, budget_month: pp.fixed ? st.hours : pp.budget_month }; })); // fix: Budget = Summe der Schichten
+      }
+      if (p === '/api/hours/lock' && req.method === 'PUT' && need(admin)) { // Monat freigeben = Zeiten sperren
+        const month = String(body.month || ''); if (!/^\d{4}-\d{2}$/.test(month)) return json(res, 400, { error: 'Monat fehlt' });
+        const l = setting('hours_locked', []).filter(x => x !== month); if (body.locked) l.push(month); setSetting('hours_locked', l.sort());
+        log(me.id, 'hours.lock', `${month} ${body.locked ? 'freigegeben und gesperrt' : 'Freigabe aufgehoben'}`); broadcast({ type: 'shifts' }); return json(res, 200, { ok: true });
       }
       if (p === '/api/hours.csv' && need(admin)) {
         const month = url.searchParams.get('month');
-        let csv = 'Name;Beschäftigung;Datum;Schicht;Gewerk;Kommzeit;Ende;Stunden;Satz;Betrag;Sonn/Feiertag\n';
-        for (const pp of all('SELECT id,name,employment FROM people WHERE active=1 ORDER BY name')) for (const l of personStats(pp.id, month).lines) csv += `${pp.name};${pp.employment};${l.date};${l.kind};${l.gewerk};${l.arrive};${l.end};${String(l.hours).replace('.', ',')};${String(l.rate).replace('.', ',')};${String(l.pay).replace('.', ',')};${l.holiday ? 'ja' : ''}\n`;
+        let csv = 'Name;Beschäftigung;Datum;Schicht;Gewerk;Beginn;Ende;Stunden;Satz;Betrag;Sonn/Feiertag;Erfassung;Hinweis\n';
+        for (const pp of all('SELECT id,name,employment FROM people WHERE active=1 ORDER BY name')) for (const l of personStats(pp.id, month).lines) csv += `${pp.name};${pp.employment};${l.date};${l.kind};${l.gewerk};${l.start};${l.end};${String(l.hours).replace('.', ',')};${String(l.rate).replace('.', ',')};${String(l.pay).replace('.', ',')};${l.holiday ? 'ja' : ''};${{ checkin: 'Check-in', manuell: 'manuell', plan: 'Plan' }[l.source]};${l.flags.join(', ')}\n`;
         res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="stunden-${month || 'alle'}.csv"` }); return res.end('﻿' + csv);
       }
 
