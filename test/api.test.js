@@ -198,6 +198,20 @@ test('Monatssperre: Stunden und Satz sind festgeschrieben – spätere Änderung
   await setRate(15);
 });
 
+test('Check-in ab: „ohne Check-in“ erst ab dem eingestellten Tag, nur Admin darf ihn ändern', async () => {
+  await assign(await newShift('2030-09-01'), 'K', ids.anna);
+  await assign(await newShift('2030-09-03'), 'K', ids.anna);
+  assert.equal((await call(anna, 'PUT', '/api/settings', { checkin_since: '2030-09-02' })).status, 403);
+  assert.equal((await call(admin, 'PUT', '/api/settings', { checkin_since: 'morgen' })).status, 400);
+  assert.equal((await call(admin, 'PUT', '/api/settings', { checkin_since: '2030-09-02' })).status, 200);
+  assert.equal((await call(admin, 'GET', '/api/bootstrap')).body.checkin_since, '2030-09-02');
+  await setClock('2030-09-10', '12:00');
+  const lines = (await hours(admin, '2030-09', ids.anna)).lines;
+  assert.deepEqual(lines.find(l => l.date === '2030-09-01').flags, [], 'vor dem Start keine Markierung');
+  assert.ok(lines.find(l => l.date === '2030-09-03').flags.includes('ohne Check-in'));
+  await setClock(null);
+});
+
 test('Warnungen: Minijob-Grenze (603 €) und mehr als 10 h am Tag', async () => {
   const days = ['01', '02', '03', '04', '05', '06', '07', '08'];
   for (const d of days) await assign(await newShift(`2030-06-${d}`), 'K', ids.anna); // 8 × 5,3 h × 15 € = 636 €
