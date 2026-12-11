@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS reports(shift_id INTEGER PRIMARY KEY, person_id INTEG
 CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, ts TEXT, person_id INTEGER, action TEXT, detail TEXT);
 `);
 
-for (const sql of ['ALTER TABLE gewerke ADD COLUMN end_after_last INTEGER', "ALTER TABLE people ADD COLUMN fixed INTEGER DEFAULT 0", "ALTER TABLE people ADD COLUMN main_gewerke TEXT DEFAULT '[]'", "ALTER TABLE people ADD COLUMN aliases TEXT DEFAULT ''", "ALTER TABLE people ADD COLUMN available_from TEXT DEFAULT ''", "ALTER TABLE people ADD COLUMN available_until TEXT DEFAULT ''", 'ALTER TABLE assignments ADD COLUMN plan_end TEXT']) {
+for (const sql of ['ALTER TABLE gewerke ADD COLUMN end_after_last INTEGER', "ALTER TABLE people ADD COLUMN fixed INTEGER DEFAULT 0", "ALTER TABLE people ADD COLUMN main_gewerke TEXT DEFAULT '[]'", "ALTER TABLE people ADD COLUMN aliases TEXT DEFAULT ''", "ALTER TABLE people ADD COLUMN available_from TEXT DEFAULT ''", "ALTER TABLE people ADD COLUMN available_until TEXT DEFAULT ''", 'ALTER TABLE assignments ADD COLUMN plan_end TEXT', 'ALTER TABLE gewerke ADD COLUMN split_min INTEGER']) {
   try { db.exec(sql); } catch (e) { /* Spalte existiert schon */ }
 }
 const q = (sql) => db.prepare(sql);
@@ -98,66 +98,72 @@ const dow = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
 const isPeak = (date) => { const r = setting('rules'); return date >= r.peak_from && date <= r.peak_to && r.peak_days.includes(dow(date)); };
 const isHoliday = (d) => ['2026-12-25', '2026-12-26', '2027-01-01'].includes(d) || dow(d) === 0;
 
-// Arbeitstag eines Tages aus dem Spielplan: erstes/letztes Stück (frühester/spätester Beginn), Arbeitsbeginn und -ende (Minuten,
-// das Ende kann über 1440 liegen) und die Aufteilung in Schichten (day.parts, je Teil kind/s/e/ref). Regel split_mode:
-//   'half'  Arbeitstag länger als split_min → gleich lange Schichten (Mitte, auf 5 min gerundet)
-//   'pause' gibt es zwischen zwei Stücken eine Pause von mindestens pause_min (und ohne Überschneidung der Arbeitszeiten),
-//           bekommt jeder Block eine eigene Schicht mit eigenem Beginn/Ende; sonst wie 'half'
-//   'off'   nie teilen
-// Zusätzlich gilt max_shift_min (Standard 360): ist eine Schicht länger, wird sie weiter in gleich lange Teile geteilt
-// (höchstens 3 Schichten pro Tag: tag, mitte, abend); nur bei „nie teilen“ bleibt es bei einer Schicht.
+// Arbeitstag eines Tages aus dem Spielplan, Muster aus dem Schichtplan Nov./Dez. 2026:
+// - Jedes Gewerk hat sein eigenes Fenster: Beginn = erstes Stück − Vorlauf (lead_min), Ende = letztes Stück + end_after_last
+//   (Kasse 75/30, Einlass und BA 60/105, ADL 120/105). Ohne end_after_last: Spieldauer + Nachlauf aus den Regeln.
+// - Schulvormittag (Mo–Fr, Stücke vor 12 Uhr, kein Feiertag, nicht in den Ferien laut rules.no_school): eigene Frühschicht nur
+//   mit ADL (erstes Stück − ADL-Vorlauf bis letztes Stück + school_after_min); zwei ADL, wenn zwei Stücke gleichzeitig beginnen.
+// - Ist das Fenster eines Gewerks länger als sein split_min, wird es in der Mitte (auf 15 min) geteilt: erster Teil in der
+//   ersten, zweiter in der zweiten Schicht. Kürzere Fenster bleiben ganz in der ersten Schicht. split_mode 'off' = nie teilen.
+// day.parts: je Schicht { kind, s, e, win: { gewerk_id: [Beginn, Ende] }, school, adl } (Minuten, Ende kann über 1440 liegen).
 function dayPlan(date) {
   if (planCache.has(date)) return planCache.get(date);
   const day = computeDayPlan(date); planCache.set(date, day); return day;
+}
+function isSchoolDay(date, rules) {
+  if (dow(date) === 0 || dow(date) === 6 || isHoliday(date)) return false;
+  const md = date.slice(5);
+  return !(rules.no_school || []).some(r => { const [a, b] = String(r).split('..').map(x => x.trim()); if (!a || !b) return false; return a <= b ? md >= a && md <= b : md >= a || md <= b; });
 }
 function computeDayPlan(date) {
   const rules = setting('rules');
   const ps = all('SELECT time FROM performances WHERE date=? ORDER BY time', date).map(p => toMin(p.time));
   if (!ps.length) return null;
-  const lead = Math.max(0, ...all('SELECT lead_min FROM gewerke WHERE active=1').map(g => g.lead_min || 0));
-  const after = Math.max(rules.after_min ?? 90, rules.after_min_floor ?? 0), play = rules.play_min ?? 0; // Nachlauf zählt ab Ende des letzten Stücks
-  const mk = (a) => ({ first: a[0], last: a[a.length - 1], start: a[0] - lead, end: a[a.length - 1] + play + after });
-  const day = mk(ps); day.total = day.end - day.start;
-  const mode = rules.split_mode || 'half', maxLen = rules.max_shift_min || 0;
-  const cut = (s, e, n, ref) => Array.from({ length: n }, (_, i) => ({ s: i ? s + Math.round((e - s) * i / n / 5) * 5 : s, e: i === n - 1 ? e : s + Math.round((e - s) * (i + 1) / n / 5) * 5, ref }));
-  let parts = null;
-  if (mode === 'pause') {
-    let gi = -1, gap = 0;
-    for (let i = 1; i < ps.length; i++) if (ps[i] - ps[i - 1] > gap) { gap = ps[i] - ps[i - 1]; gi = i; }
-    if (gi > 0 && gap >= (rules.pause_min ?? 180)) {
-      const b = [mk(ps.slice(0, gi)), mk(ps.slice(gi))];
-      if (b[0].end < b[1].start) {
-        parts = b.map(x => ({ s: x.start, e: x.end, ref: x }));
-        if (maxLen) { // längsten Block weiter teilen, solange es höchstens 3 Schichten bleiben
-          const i = parts[0].e - parts[0].s >= parts[1].e - parts[1].s ? 0 : 1, p = parts[i];
-          if (p.e - p.s > maxLen && Math.ceil((p.e - p.s) / maxLen) === 2) parts.splice(i, 1, ...cut(p.s, p.e, 2, p.ref));
-        }
-      }
+  const gws = all('SELECT * FROM gewerke WHERE active=1');
+  const adl = gws.find(g => g.short.toUpperCase() === 'ADL');
+  const r15 = (m) => Math.round(m / 15) * 15, afterDefault = (rules.play_min ?? 60) + Math.max(rules.after_min ?? 90, rules.after_min_floor ?? 0);
+  const school = adl && isSchoolDay(date, rules) ? ps.filter(m => m < 12 * 60) : [];
+  const main = ps.filter(m => !school.includes(m));
+  const parts = [];
+  if (school.length) {
+    const w = [school[0] - (adl.lead_min || 0), school[school.length - 1] + (rules.school_after_min ?? 120)];
+    parts.push({ win: { [adl.id]: w }, school: true, adl: school.some((m, i) => school.indexOf(m) !== i) ? 2 : 1 });
+  }
+  if (main.length) {
+    const first = main[0], last = main[main.length - 1];
+    const full = {};
+    for (const g of gws) { const w = [first - (g.lead_min || 0), last + (g.end_after_last ?? afterDefault)]; if (w[1] > w[0]) full[g.id] = w; }
+    const long = (g) => full[g.id] && full[g.id][1] - full[g.id][0] > (g.split_min || 450);
+    if (rules.split_mode === 'off' || !gws.some(long)) parts.push({ win: full });
+    else {
+      const a = {}, b = {};
+      for (const g of gws) { if (!full[g.id]) continue; const [s0, e0] = full[g.id]; if (long(g)) { const mid = r15((s0 + e0) / 2); a[g.id] = [s0, mid]; b[g.id] = [mid, e0]; } else a[g.id] = [s0, e0]; }
+      parts.push({ win: a }, { win: b });
     }
   }
-  if (!parts) {
-    let n = 1;
-    if (mode !== 'off') {
-      if (day.total > (rules.split_min ?? 360)) n = 2;
-      if (maxLen) n = Math.max(n, Math.ceil(day.total / maxLen));
-    }
-    parts = cut(day.start, day.end, Math.min(n, 3), day);
-  }
-  const kinds = parts.length === 1 ? [day.first < toMin(rules.day_cutoff) ? 'tag' : 'abend'] : parts.length === 2 ? ['tag', 'abend'] : ['tag', 'mitte', 'abend'];
-  day.parts = parts.map((x, i) => ({ ...x, kind: kinds[i] }));
-  day.split = day.parts.length > 1; day.mode = mode;
-  return day;
+  for (const p of parts) { const ws = Object.values(p.win); p.s = Math.min(...ws.map(w => w[0])); p.e = Math.max(...ws.map(w => w[1])); }
+  const kinds = parts.length === 1 ? [ps[0] < toMin(rules.day_cutoff) ? 'tag' : 'abend'] : parts.length === 2 ? ['tag', 'abend'] : ['tag', 'mitte', 'abend'];
+  parts.forEach((p, i) => { p.kind = kinds[i]; });
+  const start = Math.min(...parts.map(p => p.s)), end = Math.max(...parts.map(p => p.e));
+  return { first: ps[0], last: ps[ps.length - 1], start, end, total: end - start, parts, split: parts.length > 1, mode: rules.split_mode };
 }
-// Arbeitsfenster eines Gewerks innerhalb einer Schicht (absolute Minuten): Beginn = erstes Stück − Vorlauf, Ende = Kassenregel
-// (letztes Stück + Minuten) oder Ende des Arbeitstags; beides auf die Schicht zugeschnitten. Bei Teilung an der Pause gilt
-// „erstes/letztes Stück“ für den Block der Schicht.
+// Arbeitsfenster eines Gewerks in einer Schicht (absolute Minuten), auf die Schicht zugeschnitten (wichtig bei von Hand
+// geänderten Schichtzeiten). Gewerk ohne Fenster in dieser Schicht → leeres Fenster (Besetzung 0).
 function shiftWin(shift) { const s = toMin(shift.start); let e = toMin(shift.end); if (e <= s) e += 1440; return [s, e]; }
 function gwWindow(shift, gw) {
   const [ss, se] = shiftWin(shift), dp = dayPlan(shift.date);
   if (!dp) return [ss - (gw.lead_min || 0), se]; // von Hand angelegte Schicht ohne Vorstellungen: Beginn der Schicht = erstes Stück
-  const ref = dp.parts.find(x => x.kind === shift.kind)?.ref || dp;
-  const gs = ref.first - (gw.lead_min || 0), ge = gw.end_after_last != null ? ref.last + gw.end_after_last : ref.end;
-  return [Math.max(ss, gs), Math.min(se, ge)];
+  const part = dp.parts.find(x => x.kind === shift.kind);
+  if (!part) return [ss, se];
+  const w = part.win[gw.id];
+  if (!w) return [ss, ss];
+  const a = Math.max(ss, w[0]), e = Math.min(se, w[1]);
+  return e > a ? [a, e] : [ss, ss];
+}
+function demandFor(date, part, g, a, e) {
+  if (e <= a) return 0;
+  if (part.school) return g.short.toUpperCase() === 'ADL' ? part.adl : 0;
+  return part.kind === 'tag' ? g.demand_day : (isPeak(date) ? g.demand_eve_peak : g.demand_eve);
 }
 
 function regenerateShifts(pid) {
@@ -173,13 +179,18 @@ function regenerateShifts(pid) {
     for (const w of want) {
       const start = toT(w.s), end = toT(w.e);
       const ex = get('SELECT * FROM shifts WHERE date=? AND kind=?', date, w.kind);
-      if (ex) { if (!ex.manual) run('UPDATE shifts SET start=?,end=? WHERE id=?', start, end, ex.id); continue; }
+      if (ex) {
+        if (ex.manual) continue;
+        run('UPDATE shifts SET start=?,end=? WHERE id=?', start, end, ex.id);
+        // noch niemand eingeteilt: Besetzung neu nach den Regeln (z. B. Schulvormittag nur ADL)
+        if (!get('SELECT 1 FROM assignments WHERE shift_id=?', ex.id)) for (const g of gws) { const [a, e] = gwWindow({ date, kind: w.kind, start, end }, g); run('INSERT INTO demand(shift_id,gewerk_id,count) VALUES(?,?,?) ON CONFLICT(shift_id,gewerk_id) DO UPDATE SET count=excluded.count', ex.id, g.id, demandFor(date, w, g, a, e)); }
+        continue;
+      }
       const r = run('INSERT INTO shifts(date,kind,start,end) VALUES(?,?,?,?)', date, w.kind, start, end);
       const sid = Number(r.lastInsertRowid); created++;
       for (const g of gws) {
         const [a, e] = gwWindow({ date, kind: w.kind, start, end }, g);
-        const c = e <= a ? 0 : w.kind === 'tag' ? g.demand_day : (isPeak(date) ? g.demand_eve_peak : g.demand_eve);
-        run('INSERT INTO demand(shift_id,gewerk_id,count) VALUES(?,?,?)', sid, g.id, c);
+        run('INSERT INTO demand(shift_id,gewerk_id,count) VALUES(?,?,?)', sid, g.id, demandFor(date, w, g, a, e));
       }
     }
     // nicht mehr benötigte, nicht von Hand angelegte Schicht ohne Einteilung entfernen (z. B. Tag zusammengefasst)
@@ -353,6 +364,15 @@ if (!get("SELECT 1 FROM settings WHERE key='einlass1'")) {
 if (!get("SELECT 1 FROM settings WHERE key='zeitlogik_v4'")) {
   setSetting('rules', { ...setting('rules'), play_min: 60, after_min: 90, after_min_floor: 90 });
   setSetting('zeitlogik_v4', true); setSetting('needs_generate', true);
+}
+// Einmalige Umstellung auf das Muster des Schichtplans Nov./Dez. 2026: ADL 120 min Vorlauf, Einlass/BA/ADL enden 105 min nach
+// Beginn des letzten Stücks (Kasse 30), Teilung je Gewerk in der Mitte (Kasse ab 6 h, sonst ab 7,5 h), Schulvormittage nur ADL.
+// Automatisch angelegte Schichten ohne Einteilung werden neu aufgebaut.
+if (!get("SELECT 1 FROM settings WHERE key='zeitlogik_v5'")) {
+  for (const [short, lead, endAfter, split] of [['K', 75, 30, 360], ['E', 60, 105, 450], ['BA', 60, 105, 450], ['ADL', 120, 105, 450]]) run('UPDATE gewerke SET lead_min=?,end_after_last=?,split_min=? WHERE short=?', lead, endAfter, split, short);
+  setSetting('rules', { ...setting('rules'), split_mode: setting('rules').split_mode === 'off' ? 'off' : 'half', max_shift_min: 480, school_after_min: 120, no_school: ['12-23..01-03'] });
+  for (const sh of all('SELECT id FROM shifts WHERE manual=0 AND id NOT IN (SELECT shift_id FROM assignments)')) { run('DELETE FROM demand WHERE shift_id=?', sh.id); run('DELETE FROM shifts WHERE id=?', sh.id); }
+  setSetting('zeitlogik_v5', true); setSetting('needs_generate', true);
 }
 // Einmalige Umstellung: freigegebene Schichten bleiben bei der Person, bis jemand übernimmt
 if (!get("SELECT 1 FROM settings WHERE key='tausch_v1'")) { run("UPDATE assignments SET status='tausch' WHERE status='frei' AND person_id IS NOT NULL"); setSetting('tausch_v1', true); }
@@ -683,7 +703,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/settings' && req.method === 'PUT' && need(admin)) {
         if (body.rules) { setSetting('rules', { ...setting('rules'), ...body.rules }); regenerateShifts(me.id); }
         if (body.season) setSetting('season', { ...setting('season'), ...body.season });
-        if (body.gewerke) for (const g of body.gewerke) { if (g.id) run('UPDATE gewerke SET name=?,short=?,rate=?,lead_min=?,lead_handover_min=?,end_after_last=?,demand_day=?,demand_eve=?,demand_eve_peak=?,color=?,sort=?,active=? WHERE id=?', g.name, g.short, g.rate, g.lead_min, g.lead_handover_min ?? 0, g.end_after_last ?? null, g.demand_day, g.demand_eve, g.demand_eve_peak, g.color, g.sort ?? 0, g.active ?? 1, g.id); else { const r = run('INSERT INTO gewerke(name,short,rate,lead_min,lead_handover_min,end_after_last,demand_day,demand_eve,demand_eve_peak,color,sort) VALUES(?,?,?,?,?,?,?,?,?,?,?)', g.name, g.short, g.rate, g.lead_min, g.lead_handover_min ?? 0, g.end_after_last ?? null, g.demand_day, g.demand_eve, g.demand_eve_peak, g.color || '#666', g.sort ?? 99); for (const s of all('SELECT id FROM shifts')) run('INSERT OR IGNORE INTO demand VALUES(?,?,0)', s.id, Number(r.lastInsertRowid)); } }
+        if (body.gewerke) for (const g of body.gewerke) { if (g.id) run('UPDATE gewerke SET name=?,short=?,rate=?,lead_min=?,lead_handover_min=?,end_after_last=?,split_min=?,demand_day=?,demand_eve=?,demand_eve_peak=?,color=?,sort=?,active=? WHERE id=?', g.name, g.short, g.rate, g.lead_min, g.lead_handover_min ?? 0, g.end_after_last ?? null, g.split_min ?? null, g.demand_day, g.demand_eve, g.demand_eve_peak, g.color, g.sort ?? 0, g.active ?? 1, g.id); else { const r = run('INSERT INTO gewerke(name,short,rate,lead_min,lead_handover_min,end_after_last,split_min,demand_day,demand_eve,demand_eve_peak,color,sort) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', g.name, g.short, g.rate, g.lead_min, g.lead_handover_min ?? 0, g.end_after_last ?? null, g.split_min ?? null, g.demand_day, g.demand_eve, g.demand_eve_peak, g.color || '#666', g.sort ?? 99); for (const s of all('SELECT id FROM shifts')) run('INSERT OR IGNORE INTO demand VALUES(?,?,0)', s.id, Number(r.lastInsertRowid)); } }
         if (body.checklist) { run('DELETE FROM checklist'); body.checklist.forEach((c, i) => run('INSERT INTO checklist(gewerk_id,text,phase,sort) VALUES(?,?,?,?)', c.gewerk_id, c.text, c.phase || 'start', i)); }
         log(me.id, 'settings', Object.keys(body).join(',')); broadcast({ type: 'settings' }); return json(res, 200, { ok: true });
       }
