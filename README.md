@@ -13,6 +13,14 @@ Erster Login: **PIN 1234** (Admin „Sebastian (Produktion)“). PIN danach unte
 
 Beim ersten Start werden angelegt: die vier Gewerke (Kasse 15 €, Einlass 15 €, Bühnenassistenz 16 €, Abenddienstleitung 18 €) mit Vorlaufzeiten, Checklisten, der Spielplan 13.11.2026–17.01.2027 (Stand 28.10.2026, aus `data/spielplan-seed.json`) und daraus 72 Schichten. Alle Daten liegen in `data/huettenplan.sqlite` – diese Datei regelmäßig sichern (Backup-Link in den Einstellungen).
 
+## Tests
+
+```bash
+node --test               # ca. 1 Sekunde
+```
+
+Startet einen eigenen Server mit leerer Test-Datenbank in einem Temp-Ordner (die echte Datenbank in `data/` bleibt unberührt) und prüft über die Schnittstelle: Stundenberechnung, Ein-/Auschecken, Monatssperre, Warnungen (Minijob, 10 h/Tag), CSV, Rechte (Mitarbeitende vs. Admin), Datenschutz und Login-Sperre. Die Uhr des Servers lässt sich nur im Testmodus (`BB_TEST=1`) über `POST /__test/clock` verstellen. Mit `BB_TEST_LOG=1 node test/api.test.js` erscheinen zusätzlich die Fehlermeldungen des Servers.
+
 ## Mehrere Macs, dieselben Daten
 
 Die Daten liegen nur auf **einem** Rechner (Haupt-Mac). Dort `bijoubijou starten.command` doppelklicken; das Fenster zeigt die Adresse fürs WLAN (z. B. `http://Name.local:3080`). Auf dem zweiten Mac `bijoubijou im Netzwerk oeffnen.command` doppelklicken und beim ersten Mal diese Adresse eingeben. Beide Macs müssen im selben WLAN sein, und auf dem Haupt-Mac muss das Fenster offen bleiben. Handys im WLAN können dieselbe Adresse im Browser öffnen.

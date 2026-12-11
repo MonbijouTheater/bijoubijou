@@ -45,7 +45,10 @@ const all = (sql, ...p) => q(sql).all(...p);
 const get = (sql, ...p) => q(sql).get(...p);
 const planCache = new Map(); // Arbeitstage je Datum; wird bei Änderungen an Spielplan, Gewerken und Regeln geleert
 const run = (sql, ...p) => { if (/performances|gewerke|settings/i.test(sql)) planCache.clear(); return q(sql).run(...p); };
-const now = () => new Date().toISOString();
+// Uhr: im Testmodus (BB_TEST=1) per POST /__test/clock verstellbar, sonst immer die echte Zeit
+let testClock = null;
+const clock = () => (process.env.BB_TEST && testClock ? new Date(testClock) : new Date());
+const now = () => clock().toISOString();
 const setting = (k, d) => { const r = get('SELECT value FROM settings WHERE key=?', k); return r ? JSON.parse(r.value) : d; };
 const setSetting = (k, v) => run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, JSON.stringify(v));
 const clients = new Set();
@@ -93,7 +96,7 @@ for (const p of all("SELECT id,name,role FROM people WHERE pin IS NULL OR TRIM(p
 // ---------- Zeitlogik ----------
 const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 // Ein-/Auschecken: Datum und Uhrzeit in Berlin, gesperrte (abgerechnete) Monate
-const berlinNow = () => { const d = new Date(); return { date: d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }), hm: d.toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hour12: false }) }; };
+const berlinNow = () => { const d = clock(); return { date: d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }), hm: d.toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hour12: false }) }; };
 const monthLocked = (date) => setting('hours_locked', []).includes(String(date).slice(0, 7));
 const minDiff = (x, y) => ((toMin(x) - toMin(y) + 720 + 1440) % 1440) - 720; // x minus y in Minuten, über Mitternacht
 const toT = (m) => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
@@ -326,7 +329,7 @@ async function loadSpielplanNeu() {
 // dry = nur vergleichen. Heute und früher bleibt alles, wie es ist (gelaufene Schichten und Stunden ändern sich nicht).
 async function importSpielplan(pid, dry) {
   let src; try { src = await loadSpielplanNeu(); } catch (e) { return { ok: false, error: e.message }; }
-  const tomorrow = addDays(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }), 1);
+  const tomorrow = addDays(berlinNow().date, 1);
   const found = src.found.filter(f => f.date >= tomorrow);
   const keep = new Set(found.map(f => f.date + f.time + f.title));
   const existing = all("SELECT id,date,time,title,source FROM performances WHERE date>=?", tomorrow);
@@ -392,7 +395,8 @@ if (setting('needs_generate')) { regenerateShifts(null); setSetting('needs_gener
 
 // ---------- HTTP ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
-const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
+// schon beantwortet (z. B. 403 aus need()) → nichts mehr schreiben, sonst stürzt der Server ab
+const json = (res, code, obj) => { if (res.headersSent) return; res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
 const readBody = (req) => new Promise((ok) => { let b = ''; req.on('data', c => b += c); req.on('end', () => { try { ok(b ? JSON.parse(b) : {}); } catch { ok({}); } }); });
 const cookies = (req) => Object.fromEntries((req.headers.cookie || '').split(';').map(c => c.trim().split('=')).filter(x => x[0]));
 
@@ -449,6 +453,7 @@ const server = http.createServer(async (req, res) => {
   const need = (cond, msg = 'Nicht erlaubt') => { if (!cond) { json(res, 403, { error: msg }); return false; } return true; };
 
   try {
+    if (process.env.BB_TEST && p === '/__test/clock' && req.method === 'POST') { testClock = body.now || null; return json(res, 200, { ok: true, now: now() }); }
     // --- Login ---
     if (p === '/api/login' && req.method === 'POST') {
       const ip = clientIp(req), wait = loginBlocked(ip);
@@ -586,7 +591,8 @@ const server = http.createServer(async (req, res) => {
           if (a.person_id !== me.id) return json(res, 403, { error: 'Ein- und Auschecken kann nur die Person selbst' });
           if (a.status === 'frei') return json(res, 400, { error: 'Diese Schicht ist frei' });
           const g = get('SELECT * FROM gewerke WHERE id=?', a.gewerk_id), n = berlinNow(), plan = toMin(arrival(s, g, a)); let pe = toMin(endOf(s, g, a)); if (pe <= plan) pe += 1440;
-          let cur = toMin(n.hm); if (n.date === addDays(s.date, 1)) cur += 1440; else if (n.date !== s.date) return json(res, 400, { error: body.action === 'checkin' ? 'Einchecken geht nur am Schichttag' : 'Auschecken geht nur am Schichttag – es zählt das Planende' });
+          // am Folgetag (nach Mitternacht) nur bis 6 Uhr, sonst nur am Schichttag
+          let cur = toMin(n.hm); if (n.date === addDays(s.date, 1) && cur < 360) cur += 1440; else if (n.date !== s.date) return json(res, 400, { error: body.action === 'checkin' ? 'Einchecken geht nur am Schichttag' : 'Auschecken geht nur am Schichttag – es zählt das Planende' });
           if (body.action === 'checkin') {
             if (a.checkin_ts) return json(res, 400, { error: 'Du bist schon eingecheckt' });
             if (cur < plan - 30) return json(res, 400, { error: `Einchecken geht ab ${toT(plan - 30)} (30 Min. vor deiner Kommzeit ${toT(plan)})` });
