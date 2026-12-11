@@ -4,6 +4,7 @@
 const { readXlsx, serialToDate } = require('./xlsx.js');
 
 module.exports = (ctx) => {
+  const lockedMonth = (d) => ctx.setting('hours_locked', []).includes(String(d).slice(0, 7)); // abgerechnet und gesperrt
   const { db, all, get, run, crypto, now, log } = ctx;
   const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
   const EMP_DEFAULT = 'teilzeit';
@@ -170,7 +171,9 @@ module.exports = (ctx) => {
       const togetherNames = (p) => { const ids = new Set(together.filter(g => g.includes(p.id)).flat()); return ids.size ? ids : null; }; // Besetzung je Schicht laut Schichtplan
       for (const [rn, row] of Object.entries(sheets.Schichtplan || {})) {
         if (+rn < 2 || typeof row.A !== 'number' || row.A < 40000) continue;
-        const date = serialToDate(row.A); dates.push(date);
+        const date = serialToDate(row.A);
+        if (lockedMonth(date)) { if (!(out.gesperrt ||= []).includes(date.slice(0, 7))) out.gesperrt.push(date.slice(0, 7)); continue; } // gesperrten Monat nicht anfassen
+        dates.push(date);
         const ent = POS.map(p => ({ ...p, m: TIME_RE.exec(String(row[p.t] ?? '')), nm: row[p.n] })).filter(e => e.m);
         if (!ent.length) continue;
         const win = (e) => { const s = +e.m[1] * 60 + +e.m[2]; let x = +e.m[3] * 60 + +e.m[4]; if (x <= s) x += 1440; return [s, x]; };
@@ -292,6 +295,8 @@ module.exports = (ctx) => {
     if (!shifts.length) throw new Error('Im Blatt „Schichtplan“ keine Schichten mit Zeiten gefunden');
     const rules = ctx.setting('rules'), people = loadPeople();
     const d0 = shifts[0].date, d1 = shifts.reduce((a, x) => x.date > a ? x.date : a, d0);
+    const locked = ctx.setting('hours_locked', []).filter(m => m >= d0.slice(0, 7) && m <= d1.slice(0, 7));
+    if (locked.length) throw new Error(`Der Schichtplan reicht in einen abgerechneten, gesperrten Monat (${locked.join(', ')}). Bitte zuerst unter „Stunden“ die Freigabe aufheben.`);
     const out = { from: d0, to: d1, shifts: shifts.length, assignments: 0, people: { created: [], matched: [] }, replaced: 0, offen: [], technik: [], doppelt: [], zwei: [], ueberlang: [], ruhe: [], ohneSchicht: [], ohneVorstellung: [], ungedeckt: [], notes };
     // Namen zuordnen: genauere Angaben zuerst („Juliane T“ vor „Juliane“), jede Person nur für eine Schreibweise
     const labels = [...new Set(shifts.flatMap(x => x.ent.flatMap(e => e.names)))].sort((a, b) => b.split(/\s+/).length - a.split(/\s+/).length || b.length - a.length);

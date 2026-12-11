@@ -111,7 +111,7 @@ module.exports = (ctx) => {
     let ok = 0, skipped = 0;
     for (const p of proposals) {
       const s = get('SELECT * FROM shifts WHERE id=?', p.shift_id);
-      if (!s || get("SELECT 1 FROM assignments WHERE shift_id=? AND person_id=? AND status!='frei'", p.shift_id, p.person_id)) { skipped++; continue; }
+      if (!s || setting('hours_locked', []).includes(s.date.slice(0, 7)) || get("SELECT 1 FROM assignments WHERE shift_id=? AND person_id=? AND status!='frei'", p.shift_id, p.person_id)) { skipped++; continue; }
       const g = shiftView(s).gewerke.find(x => x.gewerk.id === p.gewerk_id);
       if (!g || g.missing < 1) { skipped++; continue; }
       run("INSERT INTO assignments(shift_id,gewerk_id,person_id,status,created) VALUES(?,?,?,'fest',?)", p.shift_id, p.gewerk_id, p.person_id, now()); ok++;
