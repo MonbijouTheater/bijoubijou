@@ -160,12 +160,42 @@ test('Monatssperre: Zeiten, Check-in und Löschen gesperrt, Entsperren geht', as
   await setClock(null);
 });
 
-test('Monatssperre: neue Einteilung im gesperrten Monat wird abgelehnt', { todo: 'Lücke: Einteilen/Tausch/Schicht ändern ist bei Sperre noch möglich' }, async () => {
-  const sid = await newShift('2030-05-02');
+test('Monatssperre: Einteilen, Tausch, Schicht ändern/löschen, neue Schicht und Plätze sind gesperrt', async () => {
+  const sid = await newShift('2030-05-02'), sid2 = await newShift('2030-05-03');
+  const a = await assign(sid, 'K', ids.anna);
+  assert.equal((await call(anna, 'PUT', `/api/assign/${a.id}`, { action: 'release' })).status, 200, 'Tausch vor der Sperre angeboten');
   await call(admin, 'PUT', '/api/hours/lock', { month: '2030-05', locked: true });
-  const r = await call(admin, 'POST', '/api/assign', { shift_id: sid, gewerk_id: ids.K, person_id: ids.anna });
+  const blocked = [
+    [admin, 'POST', '/api/assign', { shift_id: sid2, gewerk_id: ids.K, person_id: ids.anna }, 'Admin teilt ein'],
+    [ben, 'POST', '/api/assign', { shift_id: sid, gewerk_id: ids.K, take_id: a.id }, 'Ben übernimmt Tausch'],
+    [admin, 'PUT', `/api/shifts/${sid}`, { start: '17:00', end: '23:00' }, 'Schichtzeiten ändern'],
+    [admin, 'DELETE', `/api/shifts/${sid}`, null, 'Schicht löschen'],
+    [admin, 'POST', '/api/shifts', { date: '2030-05-20' }, 'neue Schicht'],
+    [admin, 'POST', `/api/shifts/${sid}/slots`, { gewerk_id: ids.K, delta: -1 }, 'Platz entfernen'],
+    [anna, 'PUT', `/api/assign/${a.id}`, { action: 'withdraw' }, null], // Angebot zurückziehen ändert keine Stunden → erlaubt
+  ];
+  for (const [who, m, u, b, label] of blocked) {
+    const r = await call(who, m, u, b);
+    if (label) { assert.equal(r.status, 400, label); assert.match(r.body.error, /gesperrt/, label); } else assert.equal(r.status, 200);
+  }
+  const ap = await call(admin, 'POST', '/api/plan/apply', { proposals: [{ shift_id: sid2, gewerk_id: ids.K, person_id: ids.anna }] });
+  assert.deepEqual(ap.body, { ok: 0, skipped: 1 }, 'Planer überspringt gesperrten Monat');
+  assert.equal((await hours(admin, '2030-05', ids.anna)).lines.length, 1);
   await call(admin, 'PUT', '/api/hours/lock', { month: '2030-05', locked: false });
-  assert.equal(r.status, 400);
+  assert.equal((await call(admin, 'POST', '/api/assign', { shift_id: sid2, gewerk_id: ids.K, person_id: ids.anna })).status, 200, 'nach Entsperren wieder möglich');
+});
+
+test('Monatssperre: Stunden und Satz sind festgeschrieben – spätere Änderung des Stundensatzes wirkt nicht rückwirkend', async () => {
+  await assign(await newShift('2030-08-05'), 'K', ids.anna);
+  const before = (await hours(admin, '2030-08', ids.anna)).pay;
+  await call(admin, 'PUT', '/api/hours/lock', { month: '2030-08', locked: true });
+  const gws = (await call(admin, 'GET', '/api/bootstrap')).body.gewerke;
+  const setRate = (rate) => call(admin, 'PUT', '/api/settings', { gewerke: gws.map(g => g.short === 'K' ? { ...g, rate } : g) });
+  assert.equal((await setRate(20)).status, 200);
+  assert.equal((await hours(admin, '2030-08', ids.anna)).pay, before, 'gesperrter Monat behält 15 €');
+  await call(admin, 'PUT', '/api/hours/lock', { month: '2030-08', locked: false });
+  assert.equal((await hours(admin, '2030-08', ids.anna)).pay, Math.round(before / 15 * 20 * 100) / 100, 'nach Entsperren gilt der neue Satz');
+  await setRate(15);
 });
 
 test('Warnungen: Minijob-Grenze (603 €) und mehr als 10 h am Tag', async () => {
