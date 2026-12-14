@@ -7,3 +7,4 @@ data/*.log
 .versuch-data/
 .server-adresse
 .tools/
+.dribbler/

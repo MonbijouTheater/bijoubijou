@@ -1,0 +1,89 @@
+# bijoubijou – Betriebs-Handbuch
+
+Kurze Anleitungen für den Alltag auf dem Haupt-Mac. Funktionen und Regeln der App stehen in der [README](../README.md).
+
+## Starten und beenden
+
+- **Starten:** Doppelklick auf `bijoubijou starten.command`. Die App holt beim Start die neueste Version, läuft auf http://localhost:3080 und zeigt die Adresse fürs WLAN.
+- **Beenden:** Fenster schließen oder `Ctrl+C`.
+- Solange das Fenster offen ist, schläft der Mac nicht ein. Ist es zu, kann niemand die App erreichen.
+- Fragt macOS, ob `node` eingehende Verbindungen annehmen darf: **Erlauben** klicken, sonst kommen die Handys nicht dran.
+
+### Andere Geräte
+
+- **Handys im selben WLAN:** die Adresse aus dem Startfenster im Browser öffnen (z. B. `http://Name.local:3080`).
+- **Zweiter Mac:** `bijoubijou im Netzwerk oeffnen.command` doppelklicken und beim ersten Mal die Adresse eingeben. Die Daten bleiben auf dem Haupt-Mac.
+- **Von unterwegs:** `bijoubijou online teilen.command` zeigt eine https-Adresse (`…trycloudflare.com`, schon in der Zwischenablage). Sie gilt nur, solange das Fenster offen ist. Beim nächsten Mal gibt es eine neue Adresse.
+  Wichtig: Hat dieses Fenster bijoubijou selbst gestartet, läuft die App nach dem Schließen weiter. Bei Bedarf über die Aktivitätsanzeige den Prozess `node` beenden.
+
+### Dauerbetrieb (optional)
+
+Soll die App ohne offenes Fenster laufen und nach einem Neustart des Macs von selbst starten:
+
+```bash
+cp de.huettenplan.plist ~/Library/LaunchAgents/
+# In der Datei DEINNAME und den Ordner anpassen, dann:
+launchctl load ~/Library/LaunchAgents/de.huettenplan.plist
+```
+
+Die App hat keine eigene Verschlüsselung. Nie direkt ins Internet stellen, sondern nur über einen Tunnel mit https (Cloudflare Tunnel oder Tailscale).
+
+## Update einspielen
+
+**Weg 1 – Knopf in der App (empfohlen):** Einstellungen → Karte **Update** → „Aktualisieren und neu laden“. Die App holt die neue Version von GitHub, startet neu und lädt die Seite. Das dauert einige Sekunden. Im Protokoll steht danach ein Eintrag „update“.
+
+**Weg 2 – Neustart:** Fenster schließen und `bijoubijou starten.command` erneut doppelklicken. Beim Start wird immer aktualisiert.
+
+Nach dem Update kurz prüfen:
+- Läuft die App, und klappt die Anmeldung?
+- Stimmen die Einstellungen, z. B. „Check-in ab“?
+
+**Neue Version vorher ausprobieren:** `Version ausprobieren.command` startet eine gewählte Version auf Port 3081 mit einer **Kopie** der Daten. Der Echtbetrieb auf 3080 bleibt unberührt. Was dort geändert wird, geht beim Schließen verloren.
+
+## Backup
+
+Alle Daten stecken in `data/huettenplan.sqlite`.
+
+- **Herunterladen:** Einstellungen → Karte **Daten** → „Backup herunterladen (SQLite)“. Die Datei heißt `bijoubijou-backup.sqlite`.
+- **Wie oft:** mindestens einmal pro Woche und immer vor dem Monatsabschluss, vor dem Einlesen von Excel-Dateien und vor „Spielplan neu“.
+- Das Backup am besten mit Datum umbenennen (z. B. `bijoubijou-2026-12-14.sqlite`) und außerhalb des Macs ablegen (USB-Stick, Cloud-Ordner).
+- Die Datei enthält Namen, Telefonnummern, PINs und Stunden. Also nicht per E-Mail oder WhatsApp verschicken und nie in Git hochladen.
+
+### Backup zurückspielen
+
+1. App beenden (Startfenster schließen). Sie darf beim Austausch **nicht** laufen.
+2. Im Ordner `data/` die drei Dateien `huettenplan.sqlite`, `huettenplan.sqlite-wal` und `huettenplan.sqlite-shm` in einen Ordner `data/alt-JJJJ-MM-TT/` verschieben (nicht löschen).
+3. Die Backup-Datei nach `data/` kopieren und in `huettenplan.sqlite` umbenennen.
+4. `bijoubijou starten.command` doppelklicken und prüfen, ob Plan und Stunden stimmen.
+
+Alles, was nach dem Backup eingetragen wurde (Check-ins, Tausch, Chat), ist danach weg. Das Team kurz informieren.
+
+## Monatsabschluss
+
+1. **Backup** herunterladen.
+2. **Stunden** öffnen und den Monat wählen. Gelb markierte Zeilen durchgehen:
+   - **Abweichung über 15 min:** Ist das plausibel? Sonst Zeiten korrigieren.
+   - **nicht ausgecheckt:** Es zählt das Planende. Bei Bedarf das richtige Ende eintragen.
+   - **ohne Check-in:** Hat die Person wirklich gearbeitet? Gilt erst ab „Check-in ab“ (14.12.2026).
+   - Warnungen zu Minijob-Grenze, Monatsbudget oder mehr als 10 h am Tag prüfen.
+3. **„Monat freigeben & sperren“** klicken (nur Admin). Danach ändert niemand mehr etwas an diesem Monat: keine Zeiten, kein Ein-/Auschecken, kein Einteilen, Tauschen oder Löschen, keine Schicht-Änderungen. Planer und Excel-Import lassen den Monat aus. Kommzeit, Ende und Stundensatz jeder Einteilung werden festgeschrieben. Spätere Änderungen an Spielplan oder Stundensätzen ändern den Monat also nicht mehr.
+4. **CSV** herunterladen und an die Lohnabrechnung geben. Die Spalten „Erfassung“ und „Hinweis“ zeigen, ob die Zeit per Check-in, von Hand oder nach Plan erfasst wurde.
+5. Muss doch noch etwas korrigiert werden: Freigabe unter **Stunden** aufheben, korrigieren, wieder freigeben, neue CSV ziehen.
+
+## Hilfe bei Fehlern
+
+| Problem | Lösung |
+|---|---|
+| „Node.js ist nicht installiert“ / „zu alt“ | Von https://nodejs.org die LTS-Version installieren (mindestens 22.5), dann erneut doppelklicken. |
+| Startfenster meldet `EADDRINUSE` | Die App läuft schon, oft in einem anderen Fenster. Dieses Fenster nutzen oder den alten `node`-Prozess in der Aktivitätsanzeige beenden. |
+| Handys erreichen die App nicht | Gleiches WLAN? Startfenster offen? macOS-Frage zu `node` mit „Erlauben“ beantwortet? Notfalls die Adresse mit Zahlen (`http://192.168…:3080`) aus dem Startfenster versuchen. |
+| „Update nicht abrufbar“ | Kein Internet oder keine GitHub-Anmeldung. Die vorhandene Version startet trotzdem. Später erneut versuchen. |
+| „Update nicht möglich: lokale Änderungen“ | Im Ordner wurde eine Datei von Hand geändert. Nicht selbst löschen, sondern Technik fragen. |
+| „Kein Git-Ordner“ / „nicht auf main“ | Diese Kopie kann sich nicht selbst aktualisieren (z. B. ZIP oder „Version ausprobieren“). Den Haupt-Ordner mit `bijoubijou starten.command` nutzen. |
+| Anmeldung gesperrt | Nach 5 falschen PINs ist 15 min Pause. Abwarten. |
+| PIN vergessen | Ein Admin öffnet **Leute → Bearbeiten**, sieht die PIN („zeigen“) oder vergibt eine neue. |
+| Admin-PIN vergessen | Ein anderer Admin kann sie unter **Leute** zurücksetzen. Gibt es keinen: Technik fragen. |
+| „Dieser Monat ist abgerechnet und gesperrt“ | Der Monat ist freigegeben. Nur ein Admin kann die Freigabe unter **Stunden** aufheben. |
+| „Einchecken geht nur am Schichttag“ | Check-in ist erst ab 30 min vor der Kommzeit möglich, Feierabend nach Mitternacht nur bis 6 Uhr. Sonst trägt ein Admin die Zeit von Hand ein. |
+| Seite bleibt nach Update leer | Seite neu laden. Hilft das nicht: Startfenster schließen und neu starten. |
+| Etwas ist komisch, keiner weiß was | **Protokoll** zeigt, wer wann was geändert hat. Fehlermeldungen stehen im Startfenster (bzw. in `data/server.log` im Dauerbetrieb). |

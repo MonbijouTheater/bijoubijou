@@ -28,5 +28,8 @@ Jeder Chat ändert nur „seine“ Funktion in `public/app.js` und den passenden
 
 Gemeinsame Helfer (Kopf von `app.js`, Drawer, `api`) nur ändern, wenn es nötig ist, und dann klein halten. Neue CSS-Regeln mit eigenem Präfix (z. B. `.sp-` für Spielplan) in einen eigenen Abschnitt von `style.css`.
 
+## Tests und Doku
+Vor jedem Commit `node --test` laufen lassen (ca. 1 s, eigene Test-DB). Neue Funktionen oder geänderte Regeln kurz in `README.md` nachtragen, Betriebsthemen (Update, Backup, Monatsabschluss, Fehlerhilfe) in `docs/betrieb.md`.
+
 ## Abschluss
 Kleine, abgeschlossene Commits auf dem zugewiesenen Branch. Vor dem Push erneut `git fetch origin main && git merge origin/main`. Nach `main` wird nur auf Wunsch des Nutzers gemergt (Fast-Forward oder Merge-Commit). `data/*.sqlite` nie committen.
