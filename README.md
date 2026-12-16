@@ -129,5 +129,5 @@ bijoubijou starten.command   Start per Doppelklick (mit automatischem Update)
 bijoubijou im Netzwerk oeffnen.command   App eines anderen Macs im WLAN öffnen
 bijoubijou online teilen.command         vorübergehend per https-Link teilen
 Version ausprobieren.command neue Version mit Datenkopie auf Port 3081 testen
-de.huettenplan.plist         Vorlage für den Dauerbetrieb (launchd)
+de.bijoubijou.plist          Vorlage für den Dauerbetrieb (launchd)
 ```

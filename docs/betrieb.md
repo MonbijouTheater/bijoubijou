@@ -16,15 +16,23 @@ Kurze Anleitungen für den Alltag auf dem Haupt-Mac. Funktionen und Regeln der A
 - **Von unterwegs:** `bijoubijou online teilen.command` zeigt eine https-Adresse (`…trycloudflare.com`, schon in der Zwischenablage). Sie gilt nur, solange das Fenster offen ist. Beim nächsten Mal gibt es eine neue Adresse.
   Wichtig: Hat dieses Fenster bijoubijou selbst gestartet, läuft die App nach dem Schließen weiter. Bei Bedarf über die Aktivitätsanzeige den Prozess `node` beenden.
 
-### Dauerbetrieb (optional)
+### Dauerbetrieb (Server-Mac)
 
-Soll die App ohne offenes Fenster laufen und nach einem Neustart des Macs von selbst starten:
+Auf dem Server-Mac läuft bijoubijou ohne offenes Fenster, startet nach einem Absturz oder Neustart des Macs von selbst und hält den Mac wach (solange er am Strom hängt und der Deckel offen ist). Das Startfenster dann **nicht** zusätzlich öffnen (sonst `EADDRINUSE`).
+
+Einrichten (einmalig):
 
 ```bash
-cp de.huettenplan.plist ~/Library/LaunchAgents/
-# In der Datei DEINNAME und den Ordner anpassen, dann:
-launchctl load ~/Library/LaunchAgents/de.huettenplan.plist
+cp de.bijoubijou.plist ~/Library/LaunchAgents/
+# In der Datei /Users/DEINNAME/bijoubijou durch den echten Ordner ersetzen
+# (und /opt/homebrew/bin/node durch die Ausgabe von `which node`), dann:
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/de.bijoubijou.plist
 ```
+
+- **Neu starten:** `launchctl kickstart -k gui/$(id -u)/de.bijoubijou`
+- **Abschalten:** `launchctl bootout gui/$(id -u)/de.bijoubijou`
+- **Meldungen:** `data/server.log`
+- Updates kommen im Dauerbetrieb nur über den Update-Knopf in den Einstellungen.
 
 Die App hat keine eigene Verschlüsselung. Nie direkt ins Internet stellen, sondern nur über einen Tunnel mit https (Cloudflare Tunnel oder Tailscale).
 
@@ -44,6 +52,7 @@ Nach dem Update kurz prüfen:
 
 Alle Daten stecken in `data/huettenplan.sqlite`.
 
+- **Automatisch:** Der Server legt alle 4 Stunden eine vollständige Kopie in `data/backups/` ab (z. B. `bijoubijou-2026-12-16_09-37.sqlite`). Kopien, die älter als 30 Tage sind, löscht er. Läuft der Server nicht oder schläft der Mac, holt er das Backup gleich nach dem Aufwachen nach. Einstellbar über `BACKUP_HOURS` (0 = aus), `BACKUP_KEEP_DAYS` und `BACKUP_DIR` (z. B. ein Cloud-Ordner, damit die Kopien auch einen Defekt des Macs überstehen).
 - **Herunterladen:** Einstellungen → Karte **Daten** → „Backup herunterladen (SQLite)“. Die Datei heißt `bijoubijou-backup.sqlite`.
 - **Wie oft:** mindestens einmal pro Woche und immer vor dem Monatsabschluss, vor dem Einlesen von Excel-Dateien und vor „Spielplan neu“.
 - Das Backup am besten mit Datum umbenennen (z. B. `bijoubijou-2026-12-14.sqlite`) und außerhalb des Macs ablegen (USB-Stick, Cloud-Ordner).
@@ -51,7 +60,7 @@ Alle Daten stecken in `data/huettenplan.sqlite`.
 
 ### Backup zurückspielen
 
-1. App beenden (Startfenster schließen). Sie darf beim Austausch **nicht** laufen.
+1. App beenden (Startfenster schließen, im Dauerbetrieb `launchctl bootout gui/$(id -u)/de.bijoubijou`). Sie darf beim Austausch **nicht** laufen. Danach statt Doppelklick wieder `launchctl bootstrap …` wie oben.
 2. Im Ordner `data/` die drei Dateien `huettenplan.sqlite`, `huettenplan.sqlite-wal` und `huettenplan.sqlite-shm` in einen Ordner `data/alt-JJJJ-MM-TT/` verschieben (nicht löschen).
 3. Die Backup-Datei nach `data/` kopieren und in `huettenplan.sqlite` umbenennen.
 4. `bijoubijou starten.command` doppelklicken und prüfen, ob Plan und Stunden stimmen.

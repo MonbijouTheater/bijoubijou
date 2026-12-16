@@ -8,3 +8,4 @@ data/*.log
 .server-adresse
 .tools/
 .dribbler/
+data/backups/
