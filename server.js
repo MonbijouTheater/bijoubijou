@@ -790,6 +790,27 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// ---------- Automatisches Backup ----------
+// Alle BACKUP_HOURS Stunden (Standard 4) eine vollständige Kopie nach data/backups/ (oder BACKUP_DIR), ältere als BACKUP_KEEP_DAYS (Standard 30) werden gelöscht.
+// Geprüft wird alle 10 min anhand der neuesten Datei: so klappt es auch nach Neustart oder Ruhezustand. BACKUP_HOURS=0 schaltet es ab.
+const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, 'backups');
+const BACKUP_HOURS = Number(process.env.BACKUP_HOURS ?? 4), BACKUP_KEEP_DAYS = Number(process.env.BACKUP_KEEP_DAYS || 30);
+const BACKUP_RE = /^bijoubijou-\d{4}-\d\d-\d\d_\d\d-\d\d\.sqlite$/;
+function autoBackup() {
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const files = fs.readdirSync(BACKUP_DIR).filter(f => BACKUP_RE.test(f)).map(f => ({ f, t: fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs }));
+    const newest = Math.max(0, ...files.map(x => x.t));
+    if (Date.now() - newest < BACKUP_HOURS * 3600000 - 60000) return;
+    const d = new Date(), z = (n) => String(n).padStart(2, '0');
+    const file = path.join(BACKUP_DIR, `bijoubijou-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}.sqlite`);
+    if (!fs.existsSync(file)) db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    for (const x of files) if (Date.now() - x.t > BACKUP_KEEP_DAYS * 86400000) fs.unlinkSync(path.join(BACKUP_DIR, x.f));
+    console.log(`Backup gespeichert: ${file}`);
+  } catch (e) { console.error('Backup fehlgeschlagen:', e.message); }
+}
+if (BACKUP_HOURS > 0) { setTimeout(autoBackup, 5000).unref(); setInterval(autoBackup, 10 * 60000).unref(); }
+
 // Nach einem Neustart kann der alte Prozess den Port noch kurz belegen: ein paar Sekunden erneut versuchen
 let listenTries = 0;
 server.on('error', (e) => { if (e.code === 'EADDRINUSE' && process.env.BB_CHILD && ++listenTries < 20) return setTimeout(() => server.listen(PORT), 500); throw e; });
