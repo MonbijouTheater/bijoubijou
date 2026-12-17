@@ -307,11 +307,12 @@ function personStats(pid, month) {
 // ---------- Spielplan-Import: Google-Tabelle „Spielplan neu“ über GitHub (MonbijouTheater/monbijou-intern, stündlich) ----------
 // Das Repo ist privat: Zugang über gespeicherten Schlüssel, GITHUB_TOKEN oder die GitHub-Anmeldung dieses Macs (gh).
 const SP_URL = 'https://api.github.com/repos/MonbijouTheater/monbijou-intern/contents/spielplan.json?ref=main';
+// Liefert { token, via }: via = woher der Schlüssel stammt (für verständliche Fehlermeldungen)
 function githubToken() {
-  const t = setting('github_token', '') || process.env.GITHUB_TOKEN;
-  if (t) return t;
-  for (const gh of ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']) { try { const x = execFileSync(gh, ['auth', 'token'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); if (x) return x; } catch { } }
-  return '';
+  if (setting('github_token', '')) return { token: setting('github_token', ''), via: 'den unter „GitHub-Zugang“ gespeicherten Schlüssel' };
+  if (process.env.GITHUB_TOKEN) return { token: process.env.GITHUB_TOKEN, via: 'GITHUB_TOKEN' };
+  for (const gh of ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']) { try { const x = execFileSync(gh, ['auth', 'token'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); if (x) return { token: x, via: 'die GitHub-Anmeldung dieses Server-Macs (gh)' }; } catch { } }
+  return { token: '', via: '' };
 }
 const SP_GAST = /Theatersport|Knack den Fall|Stand ?Up|Shakesp|Christmas Carol/i, SP_SONDER = /Vermietung|Party|Variet/i;
 function spAudience(t, title) {
@@ -320,12 +321,13 @@ function spAudience(t, title) {
   return [hut, kind].filter(Boolean).join(' · ');
 }
 async function loadSpielplanNeu() {
-  const token = githubToken();
-  if (!token) throw new Error('Kein GitHub-Zugang für den Spielplan. Bitte Zugangsschlüssel eintragen (Button „GitHub-Zugang“).');
+  const { token, via } = githubToken();
+  if (!token) throw new Error('Kein GitHub-Zugang für den Spielplan auf dem Server-Mac. Bitte Zugangsschlüssel eintragen (Button „GitHub-Zugang“).');
   let r;
   try { r = await fetch(SP_URL, { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github.raw+json', 'user-agent': 'bijoubijou' }, signal: AbortSignal.timeout(20000) }); }
   catch (e) { throw new Error(`GitHub nicht erreichbar (${e.cause?.code || e.name || e.message}) – Internetverbindung prüfen`); }
-  if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('GitHub verweigert den Zugriff auf „monbijou-intern“. Bitte einen gültigen Zugangsschlüssel eintragen (Button „GitHub-Zugang“).');
+  if (r.status === 401) throw new Error(`GitHub lehnt den Schlüssel ab (abgelaufen oder ungültig). Benutzt wurde ${via}. Bitte unter „GitHub-Zugang“ einen neuen Schlüssel eintragen.`);
+  if (r.status === 403 || r.status === 404) throw new Error(`Der GitHub-Schlüssel hat keinen Zugriff auf „MonbijouTheater/monbijou-intern“. Benutzt wurde ${via}. Bitte unter „GitHub-Zugang“ einen Schlüssel mit Lesezugriff auf dieses Repo eintragen.`);
   if (!r.ok) throw new Error(`GitHub antwortet mit Fehler ${r.status}`);
   const data = await r.json();
   const found = [], seen = new Set();

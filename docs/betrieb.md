@@ -87,6 +87,7 @@ Alles, was nach dem Backup eingetragen wurde (Check-ins, Tausch, Chat), ist dana
 | Startfenster meldet `EADDRINUSE` | Die App läuft schon, oft in einem anderen Fenster. Dieses Fenster nutzen oder den alten `node`-Prozess in der Aktivitätsanzeige beenden. |
 | Handys erreichen die App nicht | Gleiches WLAN? Startfenster offen? macOS-Frage zu `node` mit „Erlauben“ beantwortet? Notfalls die Adresse mit Zahlen (`http://192.168…:3080`) aus dem Startfenster versuchen. |
 | „Update nicht abrufbar“ | Kein Internet oder keine GitHub-Anmeldung. Die vorhandene Version startet trotzdem. Später erneut versuchen. |
+| Spielplan: „GitHub lehnt den Schlüssel ab“ / „keinen Zugriff auf monbijou-intern“ | Der Abruf läuft auf dem **Server-Mac**, nicht auf deinem Gerät. Dort fehlt ein gültiger Zugang. Auf GitHub (Konto MonbijouTheater) unter Settings → Developer settings → Fine-grained tokens einen Schlüssel anlegen: Repository nur `monbijou-intern`, Recht „Contents: Read-only“. Dann in der App **Spielplan → GitHub-Zugang** einfügen. Den Ablauftermin notieren und rechtzeitig erneuern. |
 | „Update nicht möglich: lokale Änderungen“ | Im Ordner wurde eine Datei von Hand geändert. Nicht selbst löschen, sondern Technik fragen. |
 | „Kein Git-Ordner“ / „nicht auf main“ | Diese Kopie kann sich nicht selbst aktualisieren (z. B. ZIP oder „Version ausprobieren“). Den Haupt-Ordner mit `bijoubijou starten.command` nutzen. |
 | Anmeldung gesperrt | Nach 5 falschen PINs ist 15 min Pause. Abwarten. |
