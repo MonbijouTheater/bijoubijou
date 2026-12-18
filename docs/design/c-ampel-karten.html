@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Entwurf C – Ampel-Karten</title>
+<style>
+:root{--bg:#f3efe8;--card:#fffdf9;--ink:#2a2420;--mute:#8a7f74;--line:#e6dfd4;--acc:#7a3e9d;--bad:#c2410c;--badbg:#fde8dc;--warn:#b7791f;--warnbg:#fbf0d9;--ok:#2f855a;--okbg:#e3f3ea}
+@media(prefers-color-scheme:dark){:root{--bg:#1a1716;--card:#24201e;--ink:#f3eee8;--mute:#a89d92;--line:#37302c;--acc:#c084fc;--badbg:#3d1f12;--warnbg:#3a2d12;--okbg:#14301f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+.stage{display:flex;gap:28px;padding:24px;align-items:flex-start;flex-wrap:wrap}
+.desk{flex:1;min-width:900px;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--bg);box-shadow:0 10px 30px rgba(0,0,0,.08)}
+.top{display:flex;align-items:center;gap:14px;padding:16px 22px 6px}
+.top h1{font-size:26px;margin:0;font-family:Georgia,"Times New Roman",serif;font-weight:700}.top h1 i{color:var(--acc);font-style:normal}
+.top .me{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px}.av{width:30px;height:30px;border-radius:50%;display:inline-grid;place-items:center;font-size:12px;font-weight:700;color:#fff;flex:none}
+.tabs{display:flex;gap:6px;padding:6px 22px 12px;flex-wrap:wrap}.tabs a{padding:7px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:14px}.tabs a.on{background:var(--ink);color:var(--card);border-color:var(--ink)}.tabs a .b{background:var(--bad);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;margin-left:4px}
+.bar{display:flex;gap:8px;align-items:center;padding:0 22px 12px}.chipf{padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13px}.chipf.on{border-color:var(--acc);color:var(--acc);font-weight:600}
+.bar .wk{margin-left:auto;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;padding:0 22px 22px;max-height:500px;overflow:auto}
+.dc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;position:relative}
+.dc.today{box-shadow:0 0 0 2px var(--acc)}
+.dc h2{margin:0;font-size:18px;display:flex;align-items:center;gap:8px}.dc h2 small{font-size:13px;color:var(--mute);font-weight:400}
+.amp{margin-left:auto;font-size:12px;font-weight:600;border-radius:999px;padding:2px 10px}.amp.ok{background:var(--okbg);color:var(--ok)}.amp.bad{background:var(--badbg);color:var(--bad)}
+.pl{color:var(--mute);font-size:12px;margin:4px 0 8px}
+.sh{border-top:1px dashed var(--line);padding-top:8px;margin-top:8px}.sh .k{font-size:12px;color:var(--mute);display:flex}.sh .k b{color:var(--ink);margin-right:6px}.sh .k span{margin-left:auto}
+.people{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pp{display:flex;align-items:center;gap:5px;font-size:13px;background:var(--bg);border-radius:999px;padding:2px 9px 2px 2px}
+.pp .av{width:24px;height:24px;font-size:10px}
+.pp.off{background:transparent;border:1.5px dashed var(--bad);color:var(--bad);font-weight:600;padding:2px 9px}
+.pp.sw{background:var(--warnbg);color:var(--warn)}
+/* Handy */
+.phone{width:320px;height:640px;border-radius:40px;border:10px solid #111;background:var(--bg);overflow:hidden;position:relative;flex:none}
+.ph{padding:44px 16px 0}.ph h1{font-family:Georgia,serif;font-size:26px;margin:0 0 12px}
+.hero{background:var(--acc);color:#fff;border-radius:20px;padding:16px}.hero small{opacity:.85}.hero b{display:block;font-size:22px;margin:4px 0}.hero .t{font-size:30px;font-weight:800;letter-spacing:-.02em}
+.hero button{width:100%;margin-top:12px;background:#fff;color:var(--acc);border:none;border-radius:14px;padding:13px;font-size:17px;font-weight:700}
+.mini{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:10px;display:flex;align-items:center;gap:10px}.mini .av{width:34px;height:34px}.mini div small{color:var(--mute);display:block;font-size:12px}
+.ring{margin-left:auto;font-size:12px;color:var(--mute)}
+.bot{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-around;padding:10px 0 18px;background:var(--card);border-top:1px solid var(--line);font-size:11px;color:var(--mute)}.bot span{text-align:center}.bot i{display:block;font-style:normal;font-size:20px}.bot .on{color:var(--acc);font-weight:600}
+.note{max-width:1250px;margin:0 24px;color:var(--mute)}
+</style></head><body>
+<p class="note"><b>Entwurf C – „Ampel-Karten“:</b> zuerst fürs Handy gedacht. Jeder Tag ist eine Karte mit Ampel (grün = voll, orange = Lücken), Personen als farbige Kreise (Farbe = Gewerk), offene Plätze gestrichelt. Filter-Chips „Nur offen / Meine“. Warmer Theater-Look statt Büro-Grau.</p>
+<div class="stage">
+  <div class="desk">
+    <div class="top"><h1>bijou<i>bijou</i></h1><div class="me"><span class="av" style="background:#7a3e9d">MA</span>Mareen · Admin</div></div>
+    <div class="tabs"><a class="on">Plan</a><a>Mein Plan</a><a>Offen<span class="b" id="nOff"></span></a><a>Chat</a><a>Aufgaben</a><a>Stunden</a><a>Leute</a><a>Spielplan</a><a>⚙︎</a></div>
+    <div class="bar"><span class="chipf on">Alle</span><span class="chipf">Nur offen</span><span class="chipf">Meine</span><span class="chipf">Tausch</span><span class="wk">‹ 18.–22. Dezember ›</span></div>
+    <div class="grid" id="grid"></div>
+  </div>
+  <div class="phone"><div class="ph">
+    <h1>Hallo Carla</h1>
+    <div class="hero" id="hero"></div>
+    <div id="next"></div>
+  </div><div class="bot"><span class="on"><i>☀︎</i>Heute</span><span><i>✦</i>Offen</span><span><i>▦</i>Plan</span><span><i>✉</i>Chat</span><span><i>☰</i>Mehr</span></div></div>
+</div>
+<script src="daten.js"></script>
+<script>
+const s = summe(); document.getElementById('nOff').textContent = s.o;
+const ini = (n) => n.slice(0, 2).toUpperCase();
+const person = (g, x) => x === null ? `<span class="pp off">+ ${g.s} offen</span>` : `<span class="pp ${x.tausch ? 'sw' : ''}"><span class="av" style="background:${g.c}">${ini(slotName(x))}</span>${slotName(x)}${x.tausch ? ' ⇄' : ''}</span>`;
+document.getElementById('grid').innerHTML = TAGE.map(d => {
+  const off = d.schichten.reduce((n, x) => n + offene(x), 0);
+  return `<div class="dc ${d.heute ? 'today' : ''}"><h2>${d.d} ${d.dt}${d.heute ? ' <small>heute</small>' : ''}<span class="amp ${off ? 'bad' : 'ok'}">${off ? '● ' + off + ' offen' : '● voll'}</span></h2>
+  <div class="pl">🎭 ${d.stuecke.map(p => p[0]).join(' · ')}</div>
+  ${d.schichten.map(x => `<div class="sh"><div class="k"><b>${x.k}</b>${x.von}–${x.bis}<span>${offene(x) ? '' : '✓'}</span></div><div class="people">${GW.flatMap(g => (x.p[g.s] || []).map(v => person(g, v))).join('')}</div></div>`).join('')}</div>`;
+}).join('');
+const h = ICH.heute;
+document.getElementById('hero').innerHTML = `<small>Heute · ${h.tag}</small><b>${gwOf(h.gw).n}</b><div class="t">${h.komm} – ${h.ende}</div><small>${h.stuecke} · ADL ${h.adl}</small><button>Ich bin da ✓</button>`;
+document.getElementById('next').innerHTML = ICH.naechste.map(n => `<div class="mini"><span class="av" style="background:${gwOf(n[2]).c}">${n[2]}</span><div><b>${n[0]}</b><small>${n[1]} · ${n[3]}</small></div></div>`).join('') + `<div class="mini"><div><b>${ICH.stunden.ist} h</b><small>von ${ICH.stunden.budget} h im Dezember</small></div><span class="ring">${Math.round(ICH.stunden.ist / ICH.stunden.budget * 100)} %</span></div>`;
+</script></body></html>
