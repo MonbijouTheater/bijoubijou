@@ -114,7 +114,8 @@ module.exports = (ctx) => {
       if (!s || setting('hours_locked', []).includes(s.date.slice(0, 7)) || get("SELECT 1 FROM assignments WHERE shift_id=? AND person_id=? AND status!='frei'", p.shift_id, p.person_id)) { skipped++; continue; }
       const g = shiftView(s).gewerke.find(x => x.gewerk.id === p.gewerk_id);
       if (!g || g.missing < 1) { skipped++; continue; }
-      run("INSERT INTO assignments(shift_id,gewerk_id,person_id,status,created) VALUES(?,?,?,'fest',?)", p.shift_id, p.gewerk_id, p.person_id, now()); ok++;
+      const st = ctx.slotTimes?.(s, g.gewerk); // Zeiten des freien Platzes (z. B. Einlass Jakob)
+      run("INSERT INTO assignments(shift_id,gewerk_id,person_id,status,arrive,plan_end,created) VALUES(?,?,?,'fest',?,?,?)", p.shift_id, p.gewerk_id, p.person_id, st?.[0] ?? null, st?.[1] ?? null, now()); ok++;
     }
     log(pid, 'plan.auto', `${ok} Einteilungen vom Planer übernommen${skipped ? `, ${skipped} übersprungen` : ''}`);
     return { ok, skipped };
