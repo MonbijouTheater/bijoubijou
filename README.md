@@ -28,6 +28,8 @@ Beim allerersten Start legt die App an: die vier Gewerke (Kasse 15 €, Einlass 
 
 ## Was die App kann (Registerkarten)
 
+**Aufbau (Design „Mac-Fenster“, Entwurf A aus `docs/design/`):** Am Computer stehen die Bereiche links in einer Seitenleiste (Planung · Ich · Team · Verwaltung). Ein Klick auf eine Schicht öffnet rechts die Details. Auf breiten Bildschirmen bleibt diese Spalte offen, ohne den Plan zu verdecken. Am Handy gibt es unten eine Tab-Leiste mit Mein Plan, Offen, Plan, Chat und „Mehr“ für den Rest. Der Plan zeigt die Tage als Zeilen und Tag-/Abendschicht als Spalten, je Gewerk eine Zeile mit Namen. Der Filter „Alle / Nur offen / Meine“ blendet Tage aus.
+
 | Registerkarte | Wer | Wofür |
 |---|---|---|
 | **Plan** | alle (Einteilen nur Admin) | Alle Schichten mit Besetzung. Klick auf eine Schicht öffnet Details mit Checkliste und Schichtbericht. Admin teilt ein, ändert Zeiten/Besetzung, lässt den Dienstplan vorschlagen. |
