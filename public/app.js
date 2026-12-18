@@ -464,7 +464,7 @@ function importCard() {
     <div class="row" style="margin-top:6px"><button class="small" id="imTextCheck">Prüfen</button><button class="small primary" id="imTextApply" disabled>Übernehmen</button></div><div id="imTextOut" class="im-out"></div>
     <h3>Excel-Dienstplan (.xlsx)</h3><p class="mute">Liest Personal (Blatt Notizen), Sperrtage (SPERRER) und die Einteilung (Schichtplan; „?“ und leere Namen = offen). Bereits vorhandene Einteilungen werden nicht doppelt angelegt; Plätze richten sich nach den Zeitangaben im Schichtplan.</p>
     <input type="file" id="imFile" accept=".xlsx"><div class="row" style="margin-top:6px"><button class="small" id="imXlCheck">Prüfen</button><button class="small primary" id="imXlApply" disabled>Übernehmen</button></div><div id="imXlOut" class="im-out"></div>
-    <h3>Schichtplan 1:1 übernehmen (.xlsx)</h3><p class="mute">Blatt „Schichtplan“ (Datum, ADL, Kasse, Einlass/BA Wilhelm und Jakob, weitere Spalten mit Namen im Kopf). Jede Zeile wird eine Schicht, jede Person bekommt genau die Zeiten aus der Tabelle. <b>Alle bisherigen Schichten und Einteilungen im Zeitraum der Datei werden ersetzt</b>; dort legt die App danach keine Schichten mehr automatisch an. Fehlende Personen werden angelegt.</p>
+    <h3>Schichtplan 1:1 übernehmen (.xlsx)</h3><p class="mute">Blatt „Schichtplan“ oder erstes Blatt mit „Datum“ und „ADL“ in Zeile 1 (Spalten ADL, Kasse, Einlass/BA Wilhelm und Jakob, ADL/Früh, ADL/2., daneben „Team“). Jede Person bekommt genau die Zeiten aus der Tabelle, Früh-Spalten werden eine eigene Frühschicht. <b>Der Plan im Zeitraum der Datei wird an die Tabelle angeglichen</b>: Einteilungen kommen dazu, ändern sich oder fallen weg. Check-ins, Schichtberichte und Aufgaben bleiben erhalten, gesperrte Monate werden übersprungen. Dort legt die App danach keine Schichten mehr automatisch an. Fehlende Personen werden angelegt.</p>
     <input type="file" id="imExFile" accept=".xlsx"><div class="row" style="margin-top:6px"><button class="small" id="imExCheck">Prüfen</button><button class="small primary" id="imExApply" disabled>Übernehmen</button></div><div id="imExOut" class="im-out"></div>
     <h3>Mitarbeiterliste (.xlsx)</h3><p class="mute">Blatt „Mitarbeiterliste“ (Name, Voller Name, Aufgabenbereiche, Stunden / Vertrag, E-Mail, Handy) und „Sperrtage einzeln“. Setzt das Stundenbudget (<i>20h</i> = pro Woche, Monat = Woche × 4,45; <i>20h+</i> / <i>mehr als</i> = 15 % mehr; <i>max. 60h</i> = pro Monat; <i>offen</i> = bleibt), Verfügbarkeit („nur Dezember“, „ab 13.11.“), Gewerke, vollen Namen und Sperrtage. Meldet Einteilungen an Sperrtagen.</p>
     <input type="file" id="imStFile" accept=".xlsx"><div class="row" style="margin-top:6px"><button class="small" id="imStCheck">Prüfen</button><button class="small primary" id="imStApply" disabled>Übernehmen</button></div><div id="imStOut" class="im-out"></div></div>`;
@@ -490,16 +490,18 @@ function bindImport() {
     const out = $('#imExOut');
     try {
       const f = $('#imExFile').files[0]; if (!f) throw new Error('Bitte erst eine Excel-Datei wählen');
-      if (apply && !confirm('Alle Schichten und Einteilungen im Zeitraum der Datei werden ersetzt. Fortfahren?')) return;
+      if (apply && !confirm('Der Plan im Zeitraum der Datei wird an die Tabelle angeglichen (Check-ins und Berichte bleiben). Fortfahren?')) return;
       out.textContent = 'Lese …';
       const file = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => no(new Error('Datei nicht lesbar')); r.readAsDataURL(f); });
       const r = await api('/import/exact', { method: 'POST', body: { file, apply } });
       const sec = (title, a, bad) => a.length ? `<details ${bad ? 'open' : ''}><summary class="${bad ? 'over' : ''}">${title}: ${a.length}</summary><ul>${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
-      out.innerHTML = `<b>${apply ? 'Übernommen' : 'Vorschau'}:</b> ${fmtD(r.from)} bis ${fmtD(r.to)} · ${r.shifts} Schichten · ${r.assignments} Einteilungen · ersetzt ${r.replaced} bisherige Schichten.<br>
-        Personen neu: ${esc(list(r.people.created))}. Zugeordnet: ${esc(list(r.people.matched))}.`
+      out.innerHTML = `<b>${apply ? 'Übernommen' : 'Vorschau'}:</b> ${fmtD(r.from)} bis ${fmtD(r.to)} · ${r.shifts} Schichten · ${r.assignments} Einteilungen · ${r.replaced} bisherige Schichten angepasst.${r.gesperrt?.length ? ` <span class="over">Gesperrt, nicht angefasst: ${esc(r.gesperrt.join(', '))}.</span>` : ''}<br>
+        Personen neu: ${esc(list(r.people.created))}. Zugeordnet: ${esc(list(r.people.matched))}.${r.entfernt?.length ? ` Entfernt (fälschlich aus Spaltenköpfen angelegt): ${esc(r.entfernt.join(', '))}.` : ''}`
+        + (r.changes ? sec('Neu eingeteilt', r.changes.neu) + sec('Andere Zeiten', r.changes.zeit) + sec('Fällt weg', r.changes.weg) + sec('Bleibt, weil schon eingecheckt', r.changes.behalten, true) : '')
+        + sec('„A/B“ aufgelöst', r.aufgeloest || [])
         + sec('Plätze ohne Namen (unbesetzt)', r.offen, true) + sec('Vorstellung ohne ADL (Beginn bis 45 min danach)', r.ungedeckt, true) + sec('Vorstellungstage ohne Schicht im Plan', r.ohneSchicht, true)
         + sec('Doppelt eingeteilt (Zeiten überschneiden sich)', r.doppelt, true) + sec('Zwei Namen auf einem Platz (beide übernommen)', r.zwei, true) + sec(`Mehr als ${S.rules.max_day_h || 10} h an einem Tag`, r.ueberlang, true)
-        + sec(`Weniger als ${S.rules.rest_h || 11} h Ruhezeit`, r.ruhe, true) + sec('Von Technik besetzt', r.technik) + sec('Schichten an Tagen ohne Vorstellung im Spielplan', r.ohneVorstellung) + sec('Hinweise', r.notes);
+        + sec(`Weniger als ${S.rules.rest_h || 11} h Ruhezeit`, r.ruhe, true) + sec('Technik / Schulung (keine Person)', r.technik) + sec('Schichten an Tagen ohne Vorstellung im Spielplan', r.ohneVorstellung) + sec('Hinweise', r.notes);
       $('#imExApply').disabled = apply; if (apply) toast(`Übernommen: ${r.shifts} Schichten, ${r.assignments} Einteilungen`);
     } catch (e) { out.textContent = ''; toast(e.message, true); }
   };

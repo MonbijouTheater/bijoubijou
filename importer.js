@@ -20,9 +20,9 @@ module.exports = (ctx) => {
   function resolve(people, text, gwId, exclude) {
     const cleaned = String(text || '').replace(/\([^)]*\)/g, ' ');
     const t = norm(cleaned).split(' ').filter(Boolean); if (!t.length) return null;
-    const first = ALIAS[t[0]] || t[0], pool = people.filter(p => !exclude?.has(p.id));
-    let c = pool.filter(p => p.n.split(' ')[0] === first);
-    if (!c.length) c = pool.filter(p => p.n.split(' ').includes(first));
+    const firsts = [t[0], ALIAS[t[0]]].filter(Boolean), pool = people.filter(p => !exclude?.has(p.id)); // „Doro“ = Doro oder Dorothea
+    let c = pool.filter(p => firsts.includes(p.n.split(' ')[0]));
+    if (!c.length) c = pool.filter(p => p.n.split(' ').some(w => firsts.includes(w)));
     if (t[1]) c = c.filter(p => p.n.split(' ').slice(1).some(w => w.startsWith(t[1])));
     if (c.length > 1 && gwId) { const c2 = c.filter(p => p.gw.includes(gwId)); if (c2.length) c = c2; }
     return c.length === 1 ? c[0] : null;
@@ -246,36 +246,91 @@ module.exports = (ctx) => {
   }
 
   // ---------- Schichtplan 1:1 übernehmen ----------
-  // Jede Zeile des Blatts „Schichtplan“ ist eine Schicht (Zeile ohne ADL, die sich mit einer Schicht desselben Tages überschneidet,
-  // gehört zu dieser). Schicht = frühester Beginn bis spätestes Ende aller Plätze der Zeile; jede Person bekommt genau die Zeiten
-  // ihres Platzes (arrive/plan_end). Im Zeitraum der Datei werden die bisherigen Schichten ersetzt und nicht mehr automatisch erzeugt.
+  // Blatt „Schichtplan“ oder das erste Blatt mit „Datum“ und „ADL“ in der ersten Zeile. Die Spalten werden am Kopf erkannt:
+  // ADL, Kasse, Einlass-W./BA-W. (Wilhelm), Einlass-J./BA-J. (Jakob), ADL/Früh und ADL/2. (Schulvormittag); rechts daneben steht
+  // jeweils der Name („Team“). Ein Kopf mit Personennamen (z. B. „Jochen“) ist eine eigene ADL-Spalte. Muster der Tabelle:
+  //  - Früh-Spalten eines Tages ergeben eine eigene Frühschicht, auch wenn sie in derselben Zeile wie der Nachmittag stehen.
+  //  - Jede Zeile mit ADL ist eine Schicht. Eine Zeile ohne ADL gehört zur Schicht desselben Tages, mit der sie sich am meisten überschneidet.
+  //  - „?“ oder leer = offener Platz. „Technik“/„Schulung“ = belegt, aber keine Person.
+  //  - „A/B“ = beide, außer eine der beiden steht zur selben Zeit schon woanders im Plan (dann nur die andere).
+  // Übernehmen gleicht ab statt zu löschen: Schichten und Einteilungen werden angepasst. Check-ins, Schichtberichte, Checklisten und
+  // Aufgaben bleiben erhalten. Abgerechnete (gesperrte) Monate werden übersprungen. Die App erzeugt im Zeitraum danach nichts mehr automatisch.
   const EXACT_POS = [{ t: 'B', n: 'C', g: 'ADL', label: 'ADL' }, { t: 'D', n: 'E', g: 'K', label: 'Kasse' }, { t: 'F', n: 'G', g: 'E', label: 'Einlass Wilhelm' }, { t: 'H', n: 'I', g: 'BA', label: 'BA Wilhelm' },
     { t: 'J', n: 'K', g: 'E', label: 'Einlass Jakob' }, { t: 'L', n: 'M', g: 'BA', label: 'BA Jakob' }];
+  const EXACT_HEAD = [
+    [/fr(ü|ue)h/i, { g: 'ADL', early: true, label: 'ADL früh' }], [/^adl\s*\/?\s*2/i, { g: 'ADL', early: true, label: '2. ADL früh' }],
+    [/^(adl|abenddienst)/i, { g: 'ADL', label: 'ADL' }], [/^kasse/i, { g: 'K', label: 'Kasse' }],
+    [/^einlass[\s.-]*(w|wilhelm)\b/i, { g: 'E', label: 'Einlass Wilhelm' }], [/^einlass[\s.-]*(j|jakob)\b/i, { g: 'E', label: 'Einlass Jakob' }], [/^einlass/i, { g: 'E', label: 'Einlass' }],
+    [/^(ba|bühnenassistenz)[\s.-]*(w|wilhelm)\b/i, { g: 'BA', label: 'BA Wilhelm' }], [/^(ba|bühnenassistenz)[\s.-]*(j|jakob)\b/i, { g: 'BA', label: 'BA Jakob' }], [/^(ba|bühnenassistenz)\b/i, { g: 'BA', label: 'BA' }]];
+  const NO_PERSON = /^(technik|schulung)$/i; // belegt, aber keine Person
+  const HEAD_WORDS = /^(adl|früh|2\.?|team|technik|schulung|\?)$/i; // so hießen Personen, die ein früherer Import aus Spaltenköpfen angelegt hat
   const RANGE_RE = /^\s*(\d{1,2})[:.](\d{2})\s*[-–]\s*(\d{1,2})[:.](\d{2})\s*$/;
   const T = (m) => String(Math.floor((m % 1440) / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   const dm = (d) => `${+d.slice(8)}.${+d.slice(5, 7)}.`;
+  const colName = (n) => { let s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
+  const colNum = (c) => c.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  function exactColumns(head) {
+    const pos = [], taken = new Set();
+    for (const c of Object.keys(head).filter(c => c !== 'A').sort((a, b) => colNum(a) - colNum(b))) {
+      const v = String(head[c] ?? '').trim(); if (taken.has(c) || !v || /^team$/i.test(v)) continue;
+      const hit = EXACT_HEAD.find(([re]) => re.test(v)), n = colName(colNum(c) + 1);
+      if (hit) { pos.push({ t: c, n, ...hit[1] }); taken.add(n); } else pos.push({ t: c, name: v, g: 'ADL', label: v + ' (eigene Spalte)' });
+    }
+    if (pos.some(p => !p.name)) return pos;
+    // älteres Format ohne erkennbare Köpfe: feste Spalten B–M, weitere Spalten mit Namen im Kopf
+    return [...EXACT_POS, ...pos.filter(p => !EXACT_POS.some(x => x.t === p.t || x.n === p.t))];
+  }
+  function exactSheet(sheets) {
+    if (sheets.Schichtplan) return sheets.Schichtplan;
+    const hit = Object.values(sheets).find(sh => /^datum$/i.test(String(sh[1]?.A ?? '').trim()) && Object.values(sh[1] || {}).some(v => /^adl/i.test(String(v).trim())));
+    if (!hit) throw new Error('Kein Blatt „Schichtplan“ gefunden (oder ein Blatt mit „Datum“ und „ADL“ in der ersten Zeile)');
+    return hit;
+  }
+  // Zeit des Platzes ohne reine Technik-/Schulungs-Plätze
+  const span = (ent) => { const r = ent.filter(x => x.names.length || !x.technik), u = r.length ? r : ent; return [Math.min(...u.map(x => x.s)), Math.max(...u.map(x => x.e))]; };
   function parseExact(sheet) {
-    const head = sheet[1] || {}, shifts = [], notes = [];
-    // weitere Spalten mit Zeiten (z. B. „Jochen“): Spaltenkopf = Name, Platz ohne Gewerk-Angabe → ADL-Spalte des Kopfs
-    const extra = Object.entries(head).filter(([c, v]) => typeof v === 'string' && !EXACT_POS.some(p => p.t === c || p.n === c) && c !== 'A').map(([c, v]) => ({ t: c, name: v.trim(), g: 'ADL', label: v.trim() + ' (eigene Spalte)' }));
+    const pos = exactColumns(sheet[1] || {}), notes = [], aufgeloest = [], rows = [];
     for (const rn of Object.keys(sheet).map(Number).sort((a, b) => a - b)) {
       const row = sheet[rn]; if (rn < 2 || typeof row.A !== 'number' || row.A < 40000) continue;
-      const date = serialToDate(row.A), ent = [];
-      for (const p of [...EXACT_POS, ...extra]) {
-        const raw = row[p.t]; if (raw == null || String(raw).trim() === '') { if (p.n && row[p.n] != null && String(row[p.n]).trim()) notes.push(`${dm(date)} ${p.label}: Name „${row[p.n]}“ ohne Zeit (Zeile ${rn})`); continue; }
+      const date = serialToDate(row.A), main = [], early = [];
+      for (const p of pos) {
+        const raw = row[p.t], nmRaw = p.name || String(row[p.n] ?? '').replace(/\s+/g, ' ').trim();
+        if (raw == null || String(raw).trim() === '') { if (!p.name && nmRaw) notes.push(`${dm(date)} ${p.label}: Name „${nmRaw}“ ohne Zeit (Zeile ${rn})`); continue; }
         const m = RANGE_RE.exec(String(raw));
-        if (!m) { notes.push(`${dm(date)} ${p.label}: „${raw}“ ist keine Zeitangabe – nicht übernommen (Zeile ${rn})`); continue; }
+        if (!m) { notes.push(`${dm(date)} ${p.label}: „${String(raw).trim()}“ ist keine Zeitangabe – nicht übernommen (Zeile ${rn})`); continue; }
         const s = +m[1] * 60 + +m[2]; let e = +m[3] * 60 + +m[4]; if (e <= s) e += 1440;
-        const nmRaw = p.name || String(row[p.n] ?? '').trim();
-        const names = nmRaw.split(/[\/,&+]| und /).map(x => x.trim()).filter(x => x && x !== '?');
-        const technik = names.some(x => /^technik$/i.test(x));
-        ent.push({ ...p, s, e, row: rn, names: names.filter(x => !/^technik$/i.test(x)), technik, raw: nmRaw });
+        const parts = nmRaw.split(/[\/,&+]| und /).map(x => x.trim()).filter(x => x && x !== '?');
+        const names = parts.filter(x => !NO_PERSON.test(x)), technik = parts.length > names.length;
+        (p.early ? early : main).push({ ...p, s, e, row: rn, names, technik, raw: nmRaw });
       }
-      if (!ent.length) continue;
-      const w0 = Math.min(...ent.map(x => x.s)), w1 = Math.max(...ent.map(x => x.e));
-      const prev = !ent.some(x => x.g === 'ADL' && !x.name) && shifts.find(x => x.date === date && Math.min(x.e, w1) > Math.max(x.s, w0));
-      if (prev) { prev.ent.push(...ent); prev.s = Math.min(prev.s, w0); prev.e = Math.max(prev.e, w1); prev.rows.push(rn); }
-      else shifts.push({ date, s: w0, e: w1, ent, rows: [rn] });
+      if (main.length) rows.push({ date, rn, ent: main });
+      if (early.length) rows.push({ date, rn, ent: early, early: true });
+    }
+    const shifts = [];
+    for (const r of rows.filter(r => r.early)) { // eine Frühschicht je Tag
+      let x = shifts.find(x => x.date === r.date && x.early); if (!x) shifts.push(x = { date: r.date, early: true, ent: [], rows: [] });
+      x.ent.push(...r.ent); x.rows.push(r.rn);
+    }
+    for (const r of rows.filter(r => !r.early && r.ent.some(e => e.g === 'ADL'))) shifts.push({ date: r.date, ent: [...r.ent], rows: [r.rn] });
+    for (const r of rows.filter(r => !r.early && !r.ent.some(e => e.g === 'ADL'))) {
+      const [a, b] = span(r.ent); let best = null, bo = -1;
+      for (const x of shifts.filter(x => x.date === r.date && !x.early)) { const [c, d] = span(x.ent), o = Math.min(b, d) - Math.max(a, c); if (o >= 0 && o > bo) { best = x; bo = o; } }
+      if (best) { best.ent.push(...r.ent); best.rows.push(r.rn); } else shifts.push({ date: r.date, ent: [...r.ent], rows: [r.rn] });
+    }
+    for (const x of shifts) {
+      [x.s, x.e] = span(x.ent);
+      const adl = x.ent.filter(e => e.g === 'ADL' && !(e.technik && !e.names.length)); // Schichtzeit = Zeit der ADL (wie im Plan)
+      [x.ss, x.se] = adl.length ? [Math.min(...adl.map(e => e.s)), Math.max(...adl.map(e => e.e))] : [x.s, x.e];
+    }
+    // „A/B“ auflösen: wer zur selben Zeit allein auf einem anderen Platz steht, fällt hier heraus
+    for (const x of shifts) for (const e of x.ent) {
+      if (e.names.length < 2) continue;
+      const busy = (nm) => shifts.filter(y => y.date === x.date).some(y => y.ent.some(f => f !== e && f.names.length === 1 && f.names[0] === nm && Math.min(f.e, e.e) > Math.max(f.s, e.s)));
+      const drop = e.names.filter(busy);
+      if (drop.length && drop.length < e.names.length) {
+        e.names = e.names.filter(n => !drop.includes(n));
+        aufgeloest.push(`${dm(x.date)} ${e.label} ${T(e.s)}–${T(e.e)}: „${e.raw}“ → ${e.names.join(' + ')} (${drop.join(', ')} steht zur selben Zeit woanders)`);
+      }
     }
     // Schichtart nach Reihenfolge am Tag
     const byDate = {}; for (const x of shifts) (byDate[x.date] ||= []).push(x);
@@ -285,19 +340,22 @@ module.exports = (ctx) => {
       if (xs.length > 3) notes.push(`${dm(d)}: ${xs.length} Schichten an einem Tag – nur 3 möglich, die übrigen fehlen`);
       xs.forEach((x, i) => { x.kind = kinds[i]; });
     }
-    return { shifts: shifts.filter(x => x.kind), notes };
+    return { shifts: shifts.filter(x => x.kind).sort((a, b) => a.date.localeCompare(b.date) || a.s - b.s), notes, aufgeloest };
   }
+  const minOf = (s) => { const a = toMin(s.start); let e = toMin(s.end); if (e <= a) e += 1440; return [a, e]; };
+  const overlap = (a, b) => Math.min(a[1], b[1]) - Math.max(a[0], b[0]);
+  const hasData = (a) => !!(a.checkin_ts || a.checkout_ts || a.actual_start || a.actual_end);
   function importExact(buf, apply) {
-    const sheets = readXlsx(buf);
-    if (!sheets.Schichtplan) throw new Error('Blatt „Schichtplan“ nicht gefunden');
-    const gws = Object.fromEntries(all('SELECT * FROM gewerke WHERE active=1').map(g => [g.short.toUpperCase(), g]));
-    const { shifts, notes } = parseExact(sheets.Schichtplan);
-    if (!shifts.length) throw new Error('Im Blatt „Schichtplan“ keine Schichten mit Zeiten gefunden');
-    const rules = ctx.setting('rules'), people = loadPeople();
-    const d0 = shifts[0].date, d1 = shifts.reduce((a, x) => x.date > a ? x.date : a, d0);
-    const locked = ctx.setting('hours_locked', []).filter(m => m >= d0.slice(0, 7) && m <= d1.slice(0, 7));
-    if (locked.length) throw new Error(`Der Schichtplan reicht in einen abgerechneten, gesperrten Monat (${locked.join(', ')}). Bitte zuerst unter „Stunden“ die Freigabe aufheben.`);
-    const out = { from: d0, to: d1, shifts: shifts.length, assignments: 0, people: { created: [], matched: [] }, replaced: 0, offen: [], technik: [], doppelt: [], zwei: [], ueberlang: [], ruhe: [], ohneSchicht: [], ohneVorstellung: [], ungedeckt: [], notes };
+    const gws = Object.fromEntries(all('SELECT * FROM gewerke WHERE active=1').map(g => [g.short.toUpperCase(), g])), gwName = Object.fromEntries(Object.values(gws).map(g => [g.id, g.name]));
+    const parsed = parseExact(exactSheet(readXlsx(buf)));
+    if (!parsed.shifts.length) throw new Error('In der Tabelle keine Schichten mit Zeiten gefunden');
+    const lockedM = ctx.setting('hours_locked', []), isLocked = (d) => lockedM.includes(d.slice(0, 7));
+    const shifts = parsed.shifts.filter(x => !isLocked(x.date)), gesperrt = [...new Set(parsed.shifts.filter(x => isLocked(x.date)).map(x => x.date.slice(0, 7)))];
+    if (!shifts.length) throw new Error(`Alle Monate der Datei sind abgerechnet und gesperrt (${gesperrt.join(', ')}). Bitte zuerst unter „Stunden“ die Freigabe aufheben.`);
+    const { notes, aufgeloest } = parsed, rules = ctx.setting('rules'), people = loadPeople();
+    const d0 = shifts[0].date, d1 = shifts[shifts.length - 1].date;
+    const out = { from: d0, to: d1, shifts: shifts.length, assignments: 0, people: { created: [], matched: [] }, replaced: 0, gesperrt, aufgeloest, entfernt: [],
+      changes: { neu: [], weg: [], zeit: [], behalten: [] }, offen: [], technik: [], doppelt: [], zwei: [], ueberlang: [], ruhe: [], ohneSchicht: [], ohneVorstellung: [], ungedeckt: [], notes };
     // Namen zuordnen: genauere Angaben zuerst („Juliane T“ vor „Juliane“), jede Person nur für eine Schreibweise
     const labels = [...new Set(shifts.flatMap(x => x.ent.flatMap(e => e.names)))].sort((a, b) => b.split(/\s+/).length - a.split(/\s+/).length || b.length - a.length);
     const used = new Set(), who = {};
@@ -305,38 +363,83 @@ module.exports = (ctx) => {
     try {
       for (const l of labels) {
         const gIds = [...new Set(shifts.flatMap(x => x.ent.filter(e => e.names.includes(l)).map(e => gws[e.g]?.id)).filter(Boolean))];
-        let p = resolve(people, l, gIds.length === 1 ? gIds[0] : null, used);
+        let p = resolve(people.filter(q => !HEAD_WORDS.test(q.name.trim())), l, gIds.length === 1 ? gIds[0] : null, used);
         if (p) out.people.matched.push(l === p.name ? l : `${l} → ${p.name}`);
         else { p = newPerson(people, apply, { name: l, gw: gIds, main: [] }); out.people.created.push(l); }
         const add = gIds.filter(id => !p.gw.includes(id)); if (add.length) { p.gw = [...p.gw, ...add]; if (apply) savePerson(p); }
         used.add(p.id); who[l] = p;
       }
-      if (apply) {
-        for (const s of all('SELECT id FROM shifts WHERE date>=? AND date<=?', d0, d1)) {
-          for (const t of ['assignments', 'demand', 'checks', 'todos']) run(`DELETE FROM ${t} WHERE shift_id=?`, s.id);
-          run('DELETE FROM shifts WHERE id=?', s.id); out.replaced++;
-        }
-      } else out.replaced = get('SELECT COUNT(*) c FROM shifts WHERE date>=? AND date<=?', d0, d1).c;
+      // neue Plätze je Schicht
       const perDay = {}; // Person → Datum → [[s,e,label]]
       for (const x of shifts) {
-        let sid = null;
-        // Schichtzeit = Zeit der ADL (wie im Plan), ohne ADL der früheste Beginn bis zum spätesten Ende der Zeile
-        const adl = x.ent.filter(e => e.g === 'ADL'), ss = adl.length ? Math.min(...adl.map(e => e.s)) : x.s, se = adl.length ? Math.max(...adl.map(e => e.e)) : x.e;
-        if (apply) sid = Number(run('INSERT INTO shifts(date,kind,start,end,note,manual) VALUES(?,?,?,?,?,1)', x.date, x.kind, T(ss), T(se), '').lastInsertRowid);
-        const need = {};
+        x.need = {}; x.slots = [];
         for (const e of x.ent) {
           const g = gws[e.g]; if (!g) continue;
-          if (e.technik && !e.names.length) { out.technik.push(`${dm(x.date)} ${e.label} ${T(e.s)}–${T(e.e)}`); continue; }
-          need[g.id] = (need[g.id] || 0) + Math.max(1, e.names.length);
+          if (e.technik && !e.names.length) { out.technik.push(`${dm(x.date)} ${e.label} ${T(e.s)}–${T(e.e)}: ${e.raw}`); continue; }
+          x.need[g.id] = (x.need[g.id] || 0) + Math.max(1, e.names.length);
           if (!e.names.length) { out.offen.push(`${dm(x.date)} ${e.label} ${T(e.s)}–${T(e.e)}`); continue; }
           if (e.names.length > 1) out.zwei.push(`${dm(x.date)} ${e.label} ${T(e.s)}–${T(e.e)}: ${e.names.join(' + ')}`);
           for (const l of e.names) {
             const p = who[l]; out.assignments++;
+            x.slots.push({ g, p, s: e.s, e: e.e, label: e.label });
             ((perDay[p.name] ||= {})[x.date] ||= []).push([e.s, e.e, e.label]);
-            if (apply) run("INSERT INTO assignments(shift_id,gewerk_id,person_id,status,arrive,plan_end,created) VALUES(?,?,?,'fest',?,?,?)", sid, g.id, p.id, T(e.s), T(e.e), now());
           }
         }
-        if (apply) for (const g of Object.values(gws)) run('INSERT INTO demand(shift_id,gewerk_id,count) VALUES(?,?,?)', sid, g.id, need[g.id] || 0);
+      }
+      // Abgleich je Tag: alte Schichten den neuen zuordnen (größte Überschneidung), Einteilungen über Person + Gewerk
+      const oldShifts = all('SELECT * FROM shifts WHERE date>=? AND date<=? ORDER BY date,start', d0, d1).filter(s => !isLocked(s.date));
+      const oldAsg = all('SELECT a.*,s.date,p.name pname FROM assignments a JOIN shifts s ON s.id=a.shift_id LEFT JOIN people p ON p.id=a.person_id WHERE s.date>=? AND s.date<=?', d0, d1);
+      const dates = [...new Set([...shifts.map(x => x.date), ...oldShifts.map(s => s.date)])].filter(d => !isLocked(d)).sort();
+      const line = (d, g, nm, s, e) => `${dm(d)} ${gwName[g] || '?'} ${nm || '?'} ${s}–${e}`;
+      for (const d of dates) {
+        const nw = shifts.filter(x => x.date === d), od = oldShifts.filter(s => s.date === d);
+        const pairs = []; for (const n of nw) for (const o of od) pairs.push([n, o, overlap([n.s, n.e], minOf(o)) + (n.kind === o.kind ? 0.5 : 0)]);
+        pairs.sort((a, b) => b[2] - a[2]);
+        const oldOf = new Map(), takenO = new Set();
+        for (const [n, o, ov] of pairs) if (ov > 0 && !oldOf.has(n) && !takenO.has(o.id)) { oldOf.set(n, o); takenO.add(o.id); }
+        const target = (o) => nw.slice().sort((a, b) => overlap([b.s, b.e], minOf(o)) - overlap([a.s, a.e], minOf(o)))[0];
+        if (apply) for (const o of od) run('UPDATE shifts SET kind=? WHERE id=?', '_' + o.id, o.id); // Schichtart frei machen (UNIQUE date+kind)
+        for (const n of nw) {
+          const o = oldOf.get(n);
+          if (o) { out.replaced++; if (apply) run('UPDATE shifts SET kind=?,start=?,end=?,manual=1 WHERE id=?', n.kind, T(n.ss), T(n.se), o.id); n.id = o.id; }
+          else if (apply) n.id = Number(run('INSERT INTO shifts(date,kind,start,end,note,manual) VALUES(?,?,?,?,?,1)', d, n.kind, T(n.ss), T(n.se), '').lastInsertRowid);
+          if (apply) { run('DELETE FROM demand WHERE shift_id=?', n.id); for (const g of Object.values(gws)) run('INSERT INTO demand(shift_id,gewerk_id,count) VALUES(?,?,?)', n.id, g.id, n.need[g.id] || 0); }
+        }
+        // Einteilungen
+        const pool = oldAsg.filter(a => a.date === d);
+        for (const n of nw) for (const sl of n.slots) {
+          const o = oldOf.get(n), cand = pool.filter(a => a.person_id === sl.p.id && a.gewerk_id === sl.g.id);
+          const a = cand.find(a => o && a.shift_id === o.id) || cand[0];
+          if (a) {
+            pool.splice(pool.indexOf(a), 1);
+            if (a.arrive !== T(sl.s) || a.plan_end !== T(sl.e)) out.changes.zeit.push(`${line(d, sl.g.id, sl.p.name, T(sl.s), T(sl.e))} (vorher ${a.arrive || '?'}–${a.plan_end || '?'})`);
+            if (apply) run('UPDATE assignments SET shift_id=?,arrive=?,plan_end=? WHERE id=?', n.id, T(sl.s), T(sl.e), a.id);
+          } else {
+            out.changes.neu.push(line(d, sl.g.id, sl.p.name, T(sl.s), T(sl.e)));
+            if (apply) run("INSERT INTO assignments(shift_id,gewerk_id,person_id,status,arrive,plan_end,created) VALUES(?,?,?,'fest',?,?,?)", n.id, sl.g.id, sl.p.id, T(sl.s), T(sl.e), now());
+          }
+        }
+        // übrige alte Einteilungen: mit Check-in/Ist-Zeiten bleiben sie (in der passenden neuen Schicht), sonst weg
+        for (const a of pool) {
+          const sh = od.find(s => s.id === a.shift_id), keep = hasData(a), to = keep && nw.length ? (nw.find(n => oldOf.get(n) === sh) || target(sh)) : null;
+          (keep ? out.changes.behalten : out.changes.weg).push(line(d, a.gewerk_id, a.pname, a.arrive || sh.start, a.plan_end || sh.end) + (keep ? ' (eingecheckt, steht nicht mehr im Plan)' : ''));
+          if (!apply) continue;
+          if (!keep) run('DELETE FROM assignments WHERE id=?', a.id); else if (to) run('UPDATE assignments SET shift_id=? WHERE id=?', to.id, a.id);
+        }
+        // alte Schichten ohne Gegenstück: Aufgaben und Bericht wandern mit, danach weg
+        for (const o of od.filter(o => !takenO.has(o.id))) {
+          if (!apply) continue;
+          const to = nw.length ? target(o) : null;
+          if (to) {
+            run('UPDATE todos SET shift_id=? WHERE shift_id=?', to.id, o.id);
+            const free = [to, ...nw].find(n => !get('SELECT 1 FROM reports WHERE shift_id=?', n.id)); if (free) run('UPDATE reports SET shift_id=? WHERE shift_id=?', free.id, o.id);
+            run('UPDATE OR IGNORE checks SET shift_id=? WHERE shift_id=?', to.id, o.id);
+          }
+          if (get('SELECT 1 FROM assignments WHERE shift_id=?', o.id) || get('SELECT 1 FROM reports WHERE shift_id=?', o.id)) { if (!nw.some(n => n.kind === o.kind)) run('UPDATE shifts SET kind=? WHERE id=?', o.kind, o.id); continue; } // bleibt (Check-in/Bericht)
+          for (const t of ['demand', 'checks']) run(`DELETE FROM ${t} WHERE shift_id=?`, o.id);
+          run('UPDATE todos SET shift_id=NULL WHERE shift_id=?', o.id);
+          run('DELETE FROM shifts WHERE id=?', o.id);
+        }
       }
       // Prüfungen
       const maxDay = (rules.max_day_h || 10) * 60, rest = (rules.rest_h || 11) * 60;
@@ -353,7 +456,7 @@ module.exports = (ctx) => {
         }
       }
       const planDates = new Set(shifts.map(x => x.date));
-      for (const { date } of all('SELECT DISTINCT date FROM performances WHERE date>=? AND date<=? ORDER BY date', d0, d1)) if (!planDates.has(date)) out.ohneSchicht.push(`${dm(date)} (${all('SELECT time FROM performances WHERE date=? ORDER BY time', date).map(p => p.time).join(', ')})`);
+      for (const { date } of all('SELECT DISTINCT date FROM performances WHERE date>=? AND date<=? ORDER BY date', d0, d1)) if (!planDates.has(date) && !isLocked(date)) out.ohneSchicht.push(`${dm(date)} (${all('SELECT time FROM performances WHERE date=? ORDER BY time', date).map(p => p.time).join(', ')})`);
       for (const d of [...planDates].sort()) {
         const perfs = all('SELECT time FROM performances WHERE date=? ORDER BY time', d).map(p => toMin(p.time));
         if (!perfs.length) { out.ohneVorstellung.push(dm(d)); continue; }
@@ -362,10 +465,19 @@ module.exports = (ctx) => {
         const covered = (a, b) => { let t = a; for (const e of [...adl].sort((x, y) => x.s - y.s)) if (e.s <= t && e.e > t) t = e.e; return t >= b; };
         for (const t of perfs) if (!covered(t, t + 45)) out.ungedeckt.push(`${dm(d)} ${T(t)}`);
       }
+      // Personen, die ein früherer Import aus Spaltenköpfen angelegt hat („ADL“, „Früh“, „2.“): ohne Einteilung entfernen
+      for (const p of all("SELECT id,name FROM people WHERE role!='admin'").filter(p => HEAD_WORDS.test(String(p.name).trim()))) {
+        const left = get('SELECT COUNT(*) c FROM assignments a JOIN shifts s ON s.id=a.shift_id WHERE a.person_id=? AND NOT (s.date>=? AND s.date<=?)', p.id, d0, d1).c
+          + (apply ? get('SELECT COUNT(*) c FROM assignments WHERE person_id=?', p.id).c : oldAsg.filter(a => a.person_id === p.id && hasData(a)).length);
+        if (left) continue;
+        out.entfernt.push(p.name);
+        if (apply) { run('DELETE FROM availability WHERE person_id=?', p.id); run('DELETE FROM people WHERE id=?', p.id); }
+      }
       if (apply) {
-        ctx.setSetting('fixed_plan', { from: d0, to: d1 });
+        const fx = ctx.setting('fixed_plan');
+        ctx.setSetting('fixed_plan', { from: fx?.from && fx.from < d0 ? fx.from : d0, to: fx?.to && fx.to > d1 ? fx.to : d1 });
         const season = ctx.setting('season'); if (d0 < season.start || d1 > season.end) ctx.setSetting('season', { ...season, start: d0 < season.start ? d0 : season.start, end: d1 > season.end ? d1 : season.end });
-        db.exec('COMMIT'); log(null, 'import.schichtplan', `${shifts.length} Schichten, ${out.assignments} Einteilungen (${d0} bis ${d1}) 1:1 übernommen`);
+        db.exec('COMMIT'); log(null, 'import.schichtplan', `${shifts.length} Schichten, ${out.assignments} Einteilungen (${d0} bis ${d1}) 1:1 abgeglichen: ${out.changes.neu.length} neu, ${out.changes.zeit.length} Zeit geändert, ${out.changes.weg.length} entfernt`);
       }
     } catch (e) { if (apply) db.exec('ROLLBACK'); throw e; }
     return out;
