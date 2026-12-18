@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Entwurf A – Mac-Fenster</title>
+<style>
+:root{--bg:#f5f5f7;--side:#ebebef;--pane:#fff;--ink:#1d1d1f;--mute:#86868b;--line:#d9d9de;--acc:#0a66d8;--sel:#dbe8fb;--bad:#d70015;--badbg:#fdecee;--warn:#b25000;--warnbg:#fff4e5;--ok:#248a3d}
+@media(prefers-color-scheme:dark){:root{--bg:#1e1e1e;--side:#252527;--pane:#2a2a2c;--ink:#f5f5f7;--mute:#98989d;--line:#3a3a3c;--acc:#3b8cf5;--sel:#1f3a5f;--badbg:#3c1a1d;--warnbg:#3a2a12}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+.stage{display:flex;gap:28px;padding:24px;align-items:flex-start;flex-wrap:wrap}
+.win{flex:1;min-width:900px;height:640px;border-radius:12px;overflow:hidden;border:1px solid var(--line);box-shadow:0 20px 50px rgba(0,0,0,.18);display:grid;grid-template-columns:200px 1fr 260px;grid-template-rows:52px 1fr;background:var(--pane)}
+/* Seitenleiste */
+.side{grid-row:1/3;background:var(--side);border-right:1px solid var(--line);padding:14px 10px;overflow:auto}
+.lights{display:flex;gap:8px;margin:0 4px 22px}.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.side h6{margin:14px 8px 4px;font-size:11px;color:var(--mute);font-weight:600}
+.side a{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;color:var(--ink);text-decoration:none}
+.side a.on{background:var(--sel);font-weight:600}.side a .ic{width:16px;text-align:center;opacity:.8}.side a .n{margin-left:auto;font-size:11px;color:var(--mute)}.side a .n.bad{color:#fff;background:var(--bad);border-radius:8px;padding:0 6px}
+.who{margin-top:24px;padding:8px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+/* Werkzeugleiste */
+.tb{grid-column:2/4;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line)}
+.tb h1{font-size:15px;margin:0 8px 0 0}
+.seg{display:inline-flex;background:var(--side);border-radius:7px;padding:2px}.seg b{font-weight:500;padding:3px 10px;border-radius:5px;color:var(--ink)}.seg b.on{background:var(--pane);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.btn{border:1px solid var(--line);background:var(--pane);border-radius:6px;padding:3px 10px}.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+.sp{flex:1}
+/* Tabelle */
+.main{overflow:auto;padding:0}
+table{width:100%;border-collapse:collapse}th{position:sticky;top:0;background:var(--pane);text-align:left;font-size:11px;color:var(--mute);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+tr.today td{background:color-mix(in srgb,var(--sel) 45%,transparent)}
+.dname{font-weight:600;white-space:nowrap}.dname small{display:block;color:var(--mute);font-weight:400}.dname .ft{color:var(--bad);font-size:11px}
+.cell{border-radius:6px;padding:4px 6px;cursor:default}.cell.sel{outline:2px solid var(--acc)}
+.cell .z{color:var(--mute);font-size:11px;margin-bottom:2px}
+.ln{display:flex;gap:6px;align-items:baseline;line-height:1.55}.ln .g{width:28px;font-size:10px;font-weight:700}
+.ln .off{color:var(--bad);font-weight:600}.ln .sw{color:var(--warn)}
+.st{font-size:11px;border-radius:4px;padding:0 5px;margin-left:4px}.st.bad{background:var(--badbg);color:var(--bad)}.st.ok{color:var(--ok)}
+/* Inspektor */
+.insp{border-left:1px solid var(--line);padding:14px;overflow:auto;background:var(--pane)}
+.insp h2{font-size:14px;margin:0 0 2px}.insp .mute{color:var(--mute);font-size:12px}
+.grp{background:var(--bg);border-radius:8px;margin:12px 0;overflow:hidden}.grp div{display:flex;justify-content:space-between;padding:7px 10px;border-bottom:1px solid var(--line)}.grp div:last-child{border:none}
+/* Handy */
+.phone{width:320px;height:640px;border-radius:40px;border:10px solid #111;background:var(--bg);overflow:hidden;position:relative;flex:none}
+.ph-top{padding:40px 18px 8px}.ph-top h1{font-size:28px;margin:0}.ph-top .mute{color:var(--mute)}
+.ins{background:var(--pane);border-radius:12px;margin:10px 14px;overflow:hidden}
+.ins .r{display:flex;justify-content:space-between;padding:11px 14px;border-bottom:1px solid var(--line)}.ins .r:last-child{border:none}.ins .r span:last-child{color:var(--mute)}
+.ins .big{padding:14px}.ins .big b{font-size:17px}
+.go{display:block;width:100%;margin-top:10px;background:var(--acc);color:#fff;border:none;border-radius:10px;padding:12px;font-size:16px;font-weight:600}
+.cap{font-size:11px;color:var(--mute);margin:14px 28px 0;text-transform:uppercase}
+.tabbar{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-around;padding:8px 0 18px;background:var(--pane);border-top:1px solid var(--line);font-size:10px;color:var(--mute)}.tabbar span{text-align:center}.tabbar span.on{color:var(--acc)}.tabbar i{display:block;font-style:normal;font-size:18px}
+.note{max-width:1250px;margin:0 24px;color:var(--mute)}
+</style></head><body>
+<p class="note"><b>Entwurf A – „Mac-Fenster“:</b> wie eine echte Mac-App. Seitenleiste statt Registerkarten, Woche als ruhige Tabelle (Tage = Zeilen), Details der gewählten Schicht rechts. Am Handy wie eine iPhone-App mit Liste und Tab-Leiste.</p>
+<div class="stage">
+  <div class="win">
+    <aside class="side">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <h6>Planung</h6>
+      <a class="on"><span class="ic">▦</span>Plan</a><a><span class="ic">✦</span>Offen<span class="n bad" id="nOff"></span></a><a><span class="ic">♫</span>Spielplan</a>
+      <h6>Ich</h6><a><span class="ic">◉</span>Mein Plan</a><a><span class="ic">◷</span>Stunden</a>
+      <h6>Team</h6><a><span class="ic">✉</span>Chat<span class="n">3</span></a><a><span class="ic">☑</span>Aufgaben</a><a><span class="ic">☺</span>Leute</a>
+      <h6>Verwaltung</h6><a><span class="ic">⚙</span>Einstellungen</a><a><span class="ic">≡</span>Protokoll</a>
+      <div class="who">Mareen · Admin</div>
+    </aside>
+    <div class="tb"><h1>Plan</h1><button class="btn">‹</button><b>18. – 22. Dez.</b><button class="btn">›</button><button class="btn">Heute</button><span class="sp"></span>
+      <span class="seg"><b class="on">Alle</b><b>Nur offen</b><b>Meine</b></span><button class="btn pri">Vorschlagen…</button></div>
+    <div class="main"><table><thead><tr><th style="width:90px">Tag</th><th>Früh</th><th>Tag</th><th>Abend</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="insp" id="insp"></div>
+  </div>
+  <div class="phone">
+    <div class="ph-top"><div class="mute">Freitag, 18. Dezember</div><h1>Mein Plan</h1></div>
+    <div class="cap">Heute</div>
+    <div class="ins"><div class="big" id="heute"></div></div>
+    <div class="cap">Nächste Schichten</div>
+    <div class="ins" id="next"></div>
+    <div class="cap">Dezember</div>
+    <div class="ins"><div class="r"><span>Stunden</span><span id="std"></span></div></div>
+    <div class="tabbar"><span class="on"><i>◉</i>Mein Plan</span><span><i>✦</i>Offen</span><span><i>▦</i>Plan</span><span><i>✉</i>Chat</span><span><i>…</i>Mehr</span></div>
+  </div>
+</div>
+<script src="daten.js"></script>
+<script>
+const s = summe(); document.getElementById('nOff').textContent = s.o;
+const kinds = ['Früh', 'Tag', 'Abend'];
+const cell = (sch, sel) => !sch ? '' : `<div class="cell ${sel ? 'sel' : ''}"><div class="z">${sch.von}–${sch.bis}${offene(sch) ? `<span class="st bad">${offene(sch)} offen</span>` : '<span class="st ok">✓</span>'}</div>${GW.filter(g => sch.p[g.s]).map(g => `<div class="ln"><span class="g" style="color:${g.c}">${g.s}</span><span>${sch.p[g.s].map(x => x === null ? '<span class="off">offen</span>' : x.tausch ? `<span class="sw">${x.n} ⇄</span>` : x).join(', ')}</span></div>`).join('')}</div>`;
+document.getElementById('rows').innerHTML = TAGE.map((d, i) => `<tr class="${d.heute ? 'today' : ''}"><td class="dname">${d.d} ${d.dt}<small>${d.stuecke.length} Vorst.</small>${d.feiertag ? '<span class="ft">Sonntag</span>' : ''}</td>${kinds.map(k => `<td>${cell(d.schichten.find(x => x.k === k), i === 1 && k === 'Abend')}</td>`).join('')}</tr>`).join('');
+const d = TAGE[1], sch = d.schichten[1];
+document.getElementById('insp').innerHTML = `<h2>Sa 19.12. · Abend</h2><div class="mute">${sch.von}–${sch.bis} · ${offene(sch)} Plätze offen</div>
+  <div class="grp">${GW.flatMap(g => (sch.p[g.s] || []).map(x => `<div><span style="color:${g.c};font-weight:600">${g.n}</span><span>${x === null ? '<a style="color:var(--acc)">Einteilen…</a>' : slotName(x)}</span></div>`)).join('')}</div>
+  <div class="mute">Vorstellungen</div><div class="grp">${d.stuecke.map(p => `<div><span>${p[0]}</span><span style="text-align:right">${p[1]}</span></div>`).join('')}</div>`;
+const h = ICH.heute;
+document.getElementById('heute').innerHTML = `<b>${h.schicht} · ${gwOf(h.gw).n}</b><div style="color:var(--mute)">${h.komm} – ${h.ende} · ADL ${h.adl}</div><div style="color:var(--mute);font-size:12px;margin-top:4px">${h.stuecke}</div><button class="go">Ich bin da</button>`;
+document.getElementById('next').innerHTML = ICH.naechste.map(n => `<div class="r"><span>${n[0]} · ${gwOf(n[2]).n}</span><span>${n[3]}</span></div>`).join('');
+document.getElementById('std').textContent = `${ICH.stunden.ist} von ${ICH.stunden.budget} h`;
+</script></body></html>

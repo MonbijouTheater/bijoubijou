@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Entwurf B – Zeitleiste</title>
+<style>
+:root{--bg:#fafaf9;--card:#fff;--ink:#1c1917;--mute:#78716c;--line:#e7e5e4;--acc:#4f46e5;--bad:#dc2626;--badbg:#fee2e2;--warn:#d97706;--ok:#16a34a;--today:#eef2ff}
+@media(prefers-color-scheme:dark){:root{--bg:#121212;--card:#1c1c1e;--ink:#f5f5f4;--mute:#a8a29e;--line:#2e2e30;--acc:#818cf8;--badbg:#3b1414;--today:#1e1b3a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+.stage{display:flex;gap:28px;padding:24px;align-items:flex-start;flex-wrap:wrap}
+.desk{flex:1;min-width:900px;background:var(--bg);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.08)}
+header{display:flex;align-items:center;gap:22px;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+.logo{font-weight:800;letter-spacing:-.02em;font-size:17px}.logo span{color:var(--acc)}
+nav{display:flex;gap:2px}nav a{padding:6px 12px;border-radius:8px;color:var(--mute);text-decoration:none;font-weight:500}nav a.on{color:var(--ink);background:var(--bg)}nav a .b{background:var(--bad);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;margin-left:4px}
+.me{margin-left:auto;color:var(--mute);font-size:13px}
+.sum{display:flex;gap:10px;padding:14px 20px 4px;align-items:center}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px}.kpi b{font-size:20px;display:block;line-height:1.1}.kpi span{color:var(--mute);font-size:12px}.kpi.bad b{color:var(--bad)}.kpi.warn b{color:var(--warn)}
+.sum .wk{margin-left:auto;display:flex;gap:6px;align-items:center}.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:5px 11px;font:inherit;color:inherit}.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.days{padding:10px 20px 20px;max-height:520px;overflow:auto}
+.day{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px 12px;margin-bottom:10px}.day.today{background:var(--today)}
+.dh{display:flex;gap:10px;align-items:baseline;margin-bottom:6px}.dh b{font-size:15px}.dh .mute{color:var(--mute);font-size:12px}.dh .tag{margin-left:auto;font-size:12px;border-radius:6px;padding:1px 8px}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.ok{color:var(--ok)}
+.tl{display:grid;grid-template-columns:44px 1fr;row-gap:3px;align-items:center}
+.lab{font-size:11px;font-weight:700}
+.track{position:relative;height:20px;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(100%/17 - 1px),var(--line) calc(100%/17 - 1px),var(--line) calc(100%/17))}
+.bar{position:absolute;top:1px;bottom:1px;border-radius:5px;color:#fff;font-size:11px;padding:0 6px;white-space:nowrap;overflow:hidden;display:flex;align-items:center}
+.bar.off{background:repeating-linear-gradient(45deg,var(--badbg) 0 6px,transparent 6px 12px)!important;color:var(--bad);border:1.5px dashed var(--bad);font-weight:700}
+.bar.sw{outline:2px solid var(--warn);outline-offset:-2px}
+.ticks{position:relative;height:18px}.tick{position:absolute;top:0;font-size:10px;color:var(--mute);transform:translateX(-50%)}.tick::after{content:'';display:block;width:2px;height:6px;background:var(--acc);margin:1px auto 0}
+.hours{position:relative;height:14px}.hours span{position:absolute;font-size:10px;color:var(--mute);transform:translateX(-50%)}
+/* Handy */
+.phone{width:320px;height:640px;border-radius:40px;border:10px solid #111;background:var(--bg);overflow:hidden;position:relative;flex:none}
+.ph{padding:44px 18px 0}.ph .mute{color:var(--mute);font-size:13px}.ph h1{font-size:24px;margin:2px 0 14px}
+.vt{border-left:2px solid var(--line);margin-left:46px;padding-left:16px}
+.vt div{position:relative;padding:6px 0 14px}.vt div::before{content:'';position:absolute;left:-23px;top:10px;width:12px;height:12px;border-radius:50%;background:var(--card);border:2px solid var(--acc)}
+.vt div.now::before{background:var(--acc)}.vt time{position:absolute;left:-66px;top:6px;font-size:12px;color:var(--mute);width:40px;text-align:right}
+.vt b{display:block}.vt span{color:var(--mute);font-size:12px}
+.go{width:100%;background:var(--acc);color:#fff;border:none;border-radius:12px;padding:13px;font-size:16px;font-weight:600;margin:4px 0 14px}
+.strip{display:flex;gap:6px}.strip div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:10px;text-align:center;padding:6px 0;font-size:11px;color:var(--mute)}.strip div b{display:block;font-size:14px;color:var(--ink)}.strip div.w{border-color:var(--acc)}.strip div i{display:block;width:6px;height:6px;border-radius:50%;margin:3px auto 0;background:transparent}.strip div.w i{background:var(--acc)}
+.bot{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-around;padding:10px 0 18px;background:var(--card);border-top:1px solid var(--line);font-size:11px;color:var(--mute)}.bot .on{color:var(--acc);font-weight:600}
+.note{max-width:1250px;margin:0 24px;color:var(--mute)}
+</style></head><body>
+<p class="note"><b>Entwurf B – „Zeitleiste“:</b> jeder Tag als Zeitstrahl von 7 bis 24 Uhr, eine Spur je Gewerk. Man sieht sofort, wann wer da ist, wo Lücken sind (rot gestreift) und wo getauscht wird (orange Rand). Oben Kennzahlen statt langer Listen. Nur 5 Hauptpunkte im Menü, der Rest unter „Mehr“.</p>
+<div class="stage">
+  <div class="desk">
+    <header><div class="logo">bijou<span>bijou</span></div>
+      <nav><a class="on">Plan</a><a>Mein Plan</a><a>Offen<span class="b" id="nOff"></span></a><a>Chat</a><a>Stunden</a><a>Mehr ▾</a></nav><div class="me">Mareen · Admin</div></header>
+    <div class="sum" id="sum"></div>
+    <div class="days" id="days"></div>
+  </div>
+  <div class="phone"><div class="ph">
+    <div class="mute">Fr 18.12. · Heute</div><h1>Hallo Carla 👋</h1>
+    <div class="vt" id="vt"></div>
+    <button class="go">Ich bin da</button>
+    <div class="mute" style="margin-bottom:6px">Diese Woche</div>
+    <div class="strip"><div class="w"><b>18</b>Fr<i></i></div><div class="w"><b>19</b>Sa<i></i></div><div><b>20</b>So<i></i></div><div class="w"><b>21</b>Mo<i></i></div><div><b>22</b>Di<i></i></div></div>
+    <div class="mute" style="margin-top:14px" id="std"></div>
+  </div><div class="bot"><span class="on">Heute</span><span>Offen</span><span>Plan</span><span>Chat</span><span>Mehr</span></div></div>
+</div>
+<script src="daten.js"></script>
+<script>
+const s = summe(); document.getElementById('nOff').textContent = s.o;
+document.getElementById('sum').innerHTML = `<div class="kpi bad"><b>${s.o}</b><span>offene Plätze</span></div><div class="kpi warn"><b>${s.t}</b><span>Tausch angeboten</span></div><div class="kpi"><b>17</b><span>Vorstellungen</span></div>
+  <div class="wk"><button class="btn">‹</button><b>18.–22. Dez.</b><button class="btn">›</button><button class="btn">Nur Lücken</button><button class="btn pri">Vorschlagen</button></div>`;
+const A = 7 * 60, B = 24 * 60, pos = (t) => (Math.min(Math.max(toMin(t), A), B) - A) / (B - A) * 100;
+const hours = [8, 10, 12, 14, 16, 18, 20, 22].map(h => `<span style="left:${(h * 60 - A) / (B - A) * 100}%">${h}</span>`).join('');
+document.getElementById('days').innerHTML = TAGE.map(d => {
+  const off = d.schichten.reduce((n, x) => n + offene(x), 0);
+  const lanes = GW.flatMap(g => { const n = Math.max(0, ...d.schichten.map(x => (x.p[g.s] || []).length)); return Array.from({ length: n }, (_, i) => ({ g, i })); });
+  return `<div class="day ${d.heute ? 'today' : ''}"><div class="dh"><b>${d.d} ${d.dt}</b><span class="mute">${d.stuecke.map(p => p[0]).join(' · ')}${d.feiertag ? ' · Sonntag' : ''}</span>${off ? `<span class="tag bad">${off} offen</span>` : '<span class="tag ok">✓ voll</span>'}</div>
+  <div class="tl"><span></span><div class="ticks">${d.stuecke.map(p => `<span class="tick" style="left:${pos(p[0])}%" title="${p[1]}">${p[0]}</span>`).join('')}</div>
+  ${lanes.map(({ g, i }) => `<span class="lab" style="color:${g.c}">${i ? '' : g.s}</span><div class="track">${d.schichten.map(x => { const v = (x.p[g.s] || [])[i]; if (v === undefined) return ''; const st = `left:${pos(x.von)}%;width:${pos(x.bis) - pos(x.von)}%;background:${g.c}`; return v === null ? `<span class="bar off" style="${st}">offen</span>` : `<span class="bar ${v.tausch ? 'sw' : ''}" style="${st}">${slotName(v)}${v.tausch ? ' ⇄' : ''}</span>`; }).join('')}</div>`).join('')}
+  <span></span><div class="hours">${hours}</div></div></div>`;
+}).join('');
+const h = ICH.heute;
+document.getElementById('vt').innerHTML = `<div class="now"><time>${h.komm}</time><b>Kommen · ${gwOf(h.gw).n}</b><span>Tagschicht, ADL ${h.adl}</span></div><div><time>15:30</time><b>Vorstellung</b><span>Rotkäppchen & Hase&Igel</span></div><div><time>${h.ende}</time><b>Feierabend</b><span>laut Plan</span></div>`;
+document.getElementById('std').textContent = `Dezember: ${ICH.stunden.ist} von ${ICH.stunden.budget} Stunden`;
+</script></body></html>
