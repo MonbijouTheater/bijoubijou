@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { execFileSync, spawn } = require('node:child_process');
 
+const muster = require('./muster.js'); // Schichtmuster je Tag (Früh/Tag/Abend, Einlass und BA je Hütte)
 const PORT = Number(process.env.PORT || 3080);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -106,14 +107,11 @@ const dow = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
 const isPeak = (date) => { const r = setting('rules'); return date >= r.peak_from && date <= r.peak_to && r.peak_days.includes(dow(date)); };
 const isHoliday = (d) => ['2026-12-25', '2026-12-26', '2027-01-01'].includes(d) || dow(d) === 0;
 
-// Arbeitstag eines Tages aus dem Spielplan, Muster aus dem Schichtplan Nov./Dez. 2026:
-// - Jedes Gewerk hat sein eigenes Fenster: Beginn = erstes Stück − Vorlauf (lead_min), Ende = letztes Stück + end_after_last
-//   (Kasse 75/30, Einlass und BA 60/105, ADL 120/105). Ohne end_after_last: Spieldauer + Nachlauf aus den Regeln.
-// - Schulvormittag (Mo–Fr, Stücke vor 12 Uhr, kein Feiertag, nicht in den Ferien laut rules.no_school): eigene Frühschicht nur
-//   mit ADL (erstes Stück − ADL-Vorlauf bis letztes Stück + school_after_min); zwei ADL, wenn zwei Stücke gleichzeitig beginnen.
-// - Ist das Fenster eines Gewerks länger als sein split_min, wird es in der Mitte (auf 15 min) geteilt: erster Teil in der
-//   ersten, zweiter in der zweiten Schicht. Kürzere Fenster bleiben ganz in der ersten Schicht. split_mode 'off' = nie teilen.
-// day.parts: je Schicht { kind, s, e, win: { gewerk_id: [Beginn, Ende] }, school, adl } (Minuten, Ende kann über 1440 liegen).
+// Arbeitstag eines Tages aus dem Spielplan nach dem Muster des Schichtplans Dez. 2026 (Regeln in muster.js):
+// Schulvormittag = Frühschicht nur mit ADL (eine je Hütte), Nachmittag/Abend = ADL und Kasse für beide Hütten, Einlass und BA je Hütte
+// mit den Zeiten ihrer Hütte; lange Fenster werden in Tag- und Abendschicht geteilt.
+// day.parts: je Schicht { kind, s, e, win: { gewerk_id: [Beginn, Ende] }, slots: { gewerk_id: [[Beginn, Ende, Hütte], …] }, school }
+// (Minuten, Ende kann über 1440 liegen).
 function dayPlan(date) {
   if (planCache.has(date)) return planCache.get(date);
   const day = computeDayPlan(date); planCache.set(date, day); return day;
@@ -125,38 +123,18 @@ function isSchoolDay(date, rules) {
 }
 function computeDayPlan(date) {
   const rules = setting('rules');
-  const ps = all('SELECT time FROM performances WHERE date=? ORDER BY time', date).map(p => toMin(p.time));
-  if (!ps.length) return null;
-  const gws = all('SELECT * FROM gewerke WHERE active=1');
-  const adl = gws.find(g => g.short.toUpperCase() === 'ADL');
-  const r15 = (m) => Math.round(m / 15) * 15, afterDefault = (rules.play_min ?? 60) + Math.max(rules.after_min ?? 90, rules.after_min_floor ?? 0);
-  const school = adl && isSchoolDay(date, rules) ? ps.filter(m => m < 12 * 60) : [];
-  const main = ps.filter(m => !school.includes(m));
-  const parts = [];
-  if (school.length) {
-    const w = [school[0] - (adl.lead_min || 0), school[school.length - 1] + (rules.school_after_min ?? 120)];
-    parts.push({ win: { [adl.id]: w }, school: true, adl: school.some((m, i) => school.indexOf(m) !== i) ? 2 : 1 });
-  }
-  if (main.length) {
-    const first = main[0], last = main[main.length - 1];
-    const full = {};
-    for (const g of gws) { const w = [first - (g.lead_min || 0), last + (g.end_after_last ?? afterDefault)]; if (w[1] > w[0]) full[g.id] = w; }
-    const long = (g) => full[g.id] && full[g.id][1] - full[g.id][0] > (g.split_min || 450);
-    if (rules.split_mode === 'off' || !gws.some(long)) parts.push({ win: full });
-    else {
-      const a = {}, b = {};
-      for (const g of gws) { if (!full[g.id]) continue; const [s0, e0] = full[g.id]; if (long(g)) { const mid = r15((s0 + e0) / 2); a[g.id] = [s0, mid]; b[g.id] = [mid, e0]; } else a[g.id] = [s0, e0]; }
-      parts.push({ win: a }, { win: b });
-    }
-  }
-  for (const p of parts) { const ws = Object.values(p.win); p.s = Math.min(...ws.map(w => w[0])); p.e = Math.max(...ws.map(w => w[1])); }
-  const kinds = parts.length === 1 ? [ps[0] < toMin(rules.day_cutoff) ? 'tag' : 'abend'] : parts.length === 2 ? ['tag', 'abend'] : ['tag', 'mitte', 'abend'];
+  const perfs = all('SELECT time,audience FROM performances WHERE date=? ORDER BY time', date);
+  if (!perfs.length) return null;
+  const ps = perfs.map(p => toMin(p.time));
+  const parts = muster.dayParts(perfs, all('SELECT * FROM gewerke WHERE active=1'), rules, isSchoolDay(date, rules));
+  if (!parts.length) return null;
+  const kinds = parts.length === 1 ? [parts[0].s < toMin(rules.day_cutoff) ? 'tag' : 'abend'] : parts.length === 2 ? ['tag', 'abend'] : ['tag', 'mitte', 'abend'];
   parts.forEach((p, i) => { p.kind = kinds[i]; });
   const start = Math.min(...parts.map(p => p.s)), end = Math.max(...parts.map(p => p.e));
-  return { first: ps[0], last: ps[ps.length - 1], start, end, total: end - start, parts, split: parts.length > 1, mode: rules.split_mode };
+  return { first: ps[0], last: ps[ps.length - 1], start, end, total: end - start, parts, split: parts.filter(p => !p.school).length > 1, mode: rules.split_mode };
 }
-// Arbeitsfenster eines Gewerks in einer Schicht (absolute Minuten), auf die Schicht zugeschnitten (wichtig bei von Hand
-// geänderten Schichtzeiten). Gewerk ohne Fenster in dieser Schicht → leeres Fenster (Besetzung 0).
+// Arbeitsfenster eines Gewerks in einer Schicht (absolute Minuten). Bei von Hand geänderten Schichten auf die Schicht
+// zugeschnitten. Gewerk ohne Fenster in dieser Schicht → leeres Fenster (Besetzung 0).
 function shiftWin(shift) { const s = toMin(shift.start); let e = toMin(shift.end); if (e <= s) e += 1440; return [s, e]; }
 function gwWindow(shift, gw) {
   const [ss, se] = shiftWin(shift), dp = dayPlan(shift.date);
@@ -165,13 +143,28 @@ function gwWindow(shift, gw) {
   if (!part) return [ss, se];
   const w = part.win[gw.id];
   if (!w) return [ss, ss];
+  if (!shift.manual) return w; // automatisch angelegt: Fenster des Gewerks laut Muster (kann über die ADL-Zeit hinausgehen)
   const a = Math.max(ss, w[0]), e = Math.min(se, w[1]);
   return e > a ? [a, e] : [ss, ss];
 }
+// Besetzung: Frühschicht eine ADL je Hütte; sonst Besetzung aus den Einstellungen, bei Einlass/BA je spielender Hütte
 function demandFor(date, part, g, a, e) {
-  if (e <= a) return 0;
-  if (part.school) return g.short.toUpperCase() === 'ADL' ? part.adl : 0;
-  return part.kind === 'tag' ? g.demand_day : (isPeak(date) ? g.demand_eve_peak : g.demand_eve);
+  const sl = part.slots?.[g.id];
+  if (e <= a || !sl) return 0;
+  if (part.school) return sl.length;
+  const base = part.kind === 'tag' ? g.demand_day : (isPeak(date) ? g.demand_eve_peak : g.demand_eve);
+  return muster.PER_HUT.has(g.short.toUpperCase()) ? base * sl.length : base;
+}
+// Kommzeit/Ende für eine neue Einteilung: haben die Plätze eines Gewerks unterschiedliche Zeiten (z. B. Einlass Wilhelm und Jakob,
+// zweite Früh-ADL), bekommt die neue Person die Zeiten des ersten noch freien Platzes. Sonst null (= Zeiten der Schicht).
+function slotTimes(shift, gw) {
+  if (shift.manual) return null;
+  const part = dayPlan(shift.date)?.parts.find(x => x.kind === shift.kind), sl = part?.slots?.[gw.id];
+  if (!sl || sl.length < 2 || sl.every(x => x[0] === sl[0][0] && x[1] === sl[0][1])) return null;
+  const per = Math.max(1, Math.round((get('SELECT count FROM demand WHERE shift_id=? AND gewerk_id=?', shift.id, gw.id)?.count ?? sl.length) / sl.length));
+  const taken = all("SELECT arrive FROM assignments WHERE shift_id=? AND gewerk_id=? AND status!='frei'", shift.id, gw.id).map(a => a.arrive);
+  for (const x of sl) { const t = toT(x[0]); if (taken.filter(a => a === t).length < per) return [t, toT(x[1])]; }
+  return null;
 }
 
 function regenerateShifts(pid) {
@@ -274,7 +267,7 @@ function shiftView(s) {
 
 // Einlesen (Textliste/Excel) und Dienstplan-Planer: eigene Dateien, bekommen die Datenbank-Helfer
 const importer = require('./importer.js')({ db, all, get, run, crypto, now, log, setting, setSetting });
-const planner = require('./planer.js')({ all, get, run, setting, shiftView, gwWindow, log, now });
+const planner = require('./planer.js')({ all, get, run, setting, shiftView, gwWindow, slotTimes, log, now });
 
 // ---------- Stunden / Warnungen ----------
 function personStats(pid, month) {
@@ -400,6 +393,13 @@ if (!get("SELECT 1 FROM settings WHERE key='zeitlogik_v5'")) {
   setSetting('rules', { ...setting('rules'), split_mode: setting('rules').split_mode === 'off' ? 'off' : 'half', max_shift_min: 480, school_after_min: 120, no_school: ['12-23..01-03'] });
   for (const sh of all('SELECT id FROM shifts WHERE manual=0 AND id NOT IN (SELECT shift_id FROM assignments)')) { run('DELETE FROM demand WHERE shift_id=?', sh.id); run('DELETE FROM shifts WHERE id=?', sh.id); }
   setSetting('zeitlogik_v5', true); setSetting('needs_generate', true);
+}
+// Einmalige Umstellung auf das Muster des Schichtplans Dez. 2026 (muster.js): Einlass und BA je Hütte (Besetzung 1 je Hütte),
+// Frühschicht mit einer ADL je Hütte. Automatisch angelegte Schichten ohne Einteilung werden neu aufgebaut.
+if (!get("SELECT 1 FROM settings WHERE key='zeitlogik_v6'")) {
+  run("UPDATE gewerke SET demand_day=1,demand_eve=1,demand_eve_peak=1 WHERE short IN ('E','BA')");
+  for (const sh of all('SELECT id FROM shifts WHERE manual=0 AND id NOT IN (SELECT shift_id FROM assignments)')) { run('DELETE FROM demand WHERE shift_id=?', sh.id); run('DELETE FROM shifts WHERE id=?', sh.id); }
+  planCache.clear(); setSetting('zeitlogik_v6', true); setSetting('needs_generate', true);
 }
 // Einmalige Umstellung: freigegebene Schichten bleiben bei der Person, bis jemand übernimmt
 if (!get("SELECT 1 FROM settings WHERE key='tausch_v1'")) { run("UPDATE assignments SET status='tausch' WHERE status='frei' AND person_id IS NOT NULL"); setSetting('tausch_v1', true); }
@@ -596,7 +596,8 @@ const server = http.createServer(async (req, res) => {
           const dem = get('SELECT count FROM demand WHERE shift_id=? AND gewerk_id=?', s.id, gw.id)?.count ?? 0;
           const filled = get("SELECT count(*) n FROM assignments WHERE shift_id=? AND gewerk_id=? AND status!='frei'", s.id, gw.id).n;
           if (!admin && filled >= dem) return json(res, 400, { error: 'Dieses Gewerk ist in der Schicht schon voll besetzt' });
-          run('INSERT INTO assignments(shift_id,gewerk_id,person_id,status,created) VALUES(?,?,?,?,?)', s.id, gw.id, pid, 'fest', now());
+          const st = slotTimes(s, gw);
+          run('INSERT INTO assignments(shift_id,gewerk_id,person_id,status,arrive,plan_end,created) VALUES(?,?,?,?,?,?,?)', s.id, gw.id, pid, 'fest', st?.[0] ?? null, st?.[1] ?? null, now());
           log(me.id, 'shift.assign', `${person.name} → ${gw.name} ${s.date} (${s.kind})`);
         }
         const st = personStats(pid, s.date.slice(0, 7));

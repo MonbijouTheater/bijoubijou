@@ -60,10 +60,17 @@ Oben rechts schaltet **DE | EN** die Sprache um. Die Übersetzungen stehen in `p
 
 ## So entstehen die Schichten (Zeitregeln)
 
-Die App rechnet die Schichten jedes Tages aus dem Spielplan aus. Jedes Gewerk hat dabei sein **eigenes Zeitfenster**:
+Die App rechnet die Schichten jedes Tages aus dem Spielplan aus, nach dem Muster des Schichtplans Dezember 2026 (Regeln in `muster.js`, gilt für alle Tage außerhalb des festen Plans, also ab Januar):
 
-- **Beginn** = Beginn des ersten Stücks − Vorlauf des Gewerks
-- **Ende** = Beginn des letzten Stücks + „Ende nach letztem Stück“ des Gewerks
+| Schicht | Wann | Besetzung |
+|---|---|---|
+| **Früh** | Mo–Fr mit Schulvorstellung (vor 12 Uhr), nicht in den Ferien | nur ADL: eine je Hütte mit Schulvorstellung |
+| **Tag** | Nachmittag, wenn der Spieltag lang ist (siehe „Teilen“) | ADL, Kasse, Einlass und BA je Hütte |
+| **Abend** | Abend; an kurzen Tagen die einzige Schicht | ADL, Kasse, Einlass und BA je Hütte |
+
+- **Früh-ADL:** Die ADL der Hütte mit dem spätesten Schulstück kommt 120 min vor dem ersten Stück (meist 07:30), die zweite 60 min vor dem ersten Stück ihrer Hütte (meist 08:30). Beide bleiben bis 120 min nach dem letzten Stück ihrer Hütte (11:30 bzw. 13:00).
+- **ADL und Kasse** gelten für beide Hütten: Beginn = erstes Stück des Tages − Vorlauf, Ende = letztes Stück + „Ende nach letztem Stück“.
+- **Einlass und BA** planen **je Hütte** (Wilhelm, Jakob): Beginn = erstes Stück dieser Hütte − Vorlauf, Ende = letztes Stück dieser Hütte + „Ende nach letztem Stück“. Spielen beide Hütten, gibt es je zwei Plätze. Wer eingeteilt wird, bekommt die Zeiten des ersten freien Platzes (z. B. Einlass Wilhelm 13:00–17:15, Einlass Jakob 14:30–20:45). Die Hütte kommt aus „Spielplan neu“; fehlt sie, gilt die übliche Uhrzeit (17:00/19:00/21:00 Jakob, 17:30/19:30/21:15 Wilhelm).
 
 | Gewerk | Vorlauf | Ende nach letztem Stück | Teilen ab |
 |---|---|---|---|
@@ -74,8 +81,9 @@ Die App rechnet die Schichten jedes Tages aus dem Spielplan aus. Jedes Gewerk ha
 
 Alle Werte stehen in **Einstellungen → Gewerke** und lassen sich dort ändern. Ist „Ende nach letztem Stück“ leer, gilt Spieldauer (Standard 60 min) + Nachlauf (Standard 90 min) aus den Regeln.
 
-- **Teilen:** Ist ein Gewerk länger im Einsatz als sein „Teilen ab“, wird seine Zeit in der Mitte (auf 15 min gerundet) auf zwei Schichten aufgeteilt: Tagschicht und Abendschicht. Kürzere Gewerke bleiben ganz in der ersten Schicht. Unter „Arbeitstag teilen“ lässt sich das Teilen ganz ausschalten.
-- **Schulvormittag:** Montag bis Freitag, Stücke vor 12 Uhr, kein Feiertag, keine Ferien: eigene Frühschicht nur mit ADL (erstes Stück − ADL-Vorlauf bis letztes Stück + 120 min). Beginnen zwei Stücke gleichzeitig, sind es zwei ADL. Ferien ohne Schulvorstellungen stehen unter „Keine Schulvorstellungen“ (z. B. `12-23..01-03`).
+- **Teilen:** Ist ein Fenster (bei Einlass/BA: das Fenster einer Hütte) länger als sein „Teilen ab“, wird es in der Mitte (auf 15 min gerundet) in Tag- und Abendschicht geteilt. Kürzere Fenster kommen ganz in die Schicht, in der sie beginnen. Übergabe der ADL ist die Mitte ihres Fensters. Unter „Arbeitstag teilen“ lässt sich das Teilen ganz ausschalten.
+- **Schichtzeit** = Zeit der ADL (wie im Schichtplan). Einlass, BA und Kasse haben ihre eigenen Zeiten und können davor beginnen oder danach enden.
+- **Ferien** ohne Schulvorstellungen stehen unter „Keine Schulvorstellungen“ (z. B. `12-23..01-03`). Dann zählen Vormittagsstücke wie am Wochenende zur Tagschicht.
 - **Von Hand geänderte Schichten** (Zeiten oder Besetzung) werden beim Neuberechnen nicht überschrieben. Die Zeit jedes Gewerks wird auf die Schicht zugeschnitten.
 - **Fester Plan:** Schichten, die per „Schichtplan 1:1 übernehmen“ aus der Excel kamen (Nov./Dez. 2026), und vergangene Tage ändert die App nie automatisch.
 
@@ -110,12 +118,12 @@ Immer erst **„Prüfen“**, dann **„Übernehmen“**. Namen landen nur in de
 - **Einstellungen → „Mitarbeiterliste“:** Blatt „Mitarbeiterliste“ (Name, Voller Name, Aufgabenbereiche, Stunden/Vertrag, E-Mail, Handy) und „Sperrtage einzeln“.
   Stunden: `20h` = pro Woche (Monat = × 4,45), `20h+` = 15 % mehr, `max. 60h` = pro Monat, `offen` = Budget bleibt. „Midijob“ setzt die Beschäftigungsform. „nur Dezember“, „ab 13.11.“ usw. setzen den Verfügbarkeitszeitraum.
 - **Plan → „Dienstplan vorschlagen“:** verteilt nur **offene** Plätze im gewählten Zeitraum und zeigt vorher die Stunden je Person und Woche. Beachtet: Gewerke (Hauptgewerke zuerst), Sperrtage, Verfügbarkeit, Wochen- und Monatsbudget, Schichtlänge (höchstens 8 h, einstellbar), 11 h Ruhezeit, einen freien Tag pro Woche, „24.12./31.12. nur einer“. Leute mit „Schichten fix“ und die Leitung teilt er nie ein. Bestehende Einteilungen ändert er nie. Erst „Übernehmen“ schreibt in den Plan.
-- **Besetzung je Schicht (Standard):** Kasse 1, Einlass 1 (wechselt zwischen den Hütten), BA 2, ADL 1.
+- **Besetzung je Schicht (Standard):** Kasse 1, ADL 1, Einlass 1 und BA 1 **je spielender Hütte**. Frühschicht: eine ADL je Hütte mit Schulvorstellung.
 
 ## Tests
 
 ```bash
-node --test               # ca. 1 Sekunde, 18 Tests
+node --test               # ca. 1 Sekunde, 22 Tests
 ```
 
 Die Tests starten einen eigenen Server mit leerer Test-Datenbank in einem Temp-Ordner. Die echte Datenbank in `data/` bleibt unberührt. Geprüft werden über die Schnittstelle: Stundenberechnung, Ein-/Auschecken, Monatssperre, Warnungen, CSV, Rechte (Mitarbeitende vs. Admin), Datenschutz und Login-Sperre.
