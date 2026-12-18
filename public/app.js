@@ -59,10 +59,21 @@ function renderLogin() {
 // ---------- Layout ----------
 const VIEWS = () => [['plan', 'Plan'], ['mine', 'Mein Plan'], ['open', 'Offen'], ['chat', 'Chat'], ['todos', 'Aufgaben'], ['hours', 'Stunden'], ['people', 'Leute'], ['spielplan', 'Spielplan'], ...(isAdmin() ? [['settings', 'Einstellungen'], ['log', 'Protokoll']] : [])];
 function openCount() { let n = 0; for (const s of S.shifts) for (const g of s.gewerke) if (!myGw().length || myGw().includes(g.gewerk.id) || isAdmin()) n += g.missing + g.open; return n; }
+// Variante A „Mac-Fenster“: Seitenleiste mit Gruppen (Computer), Tab-Leiste mit „Mehr“ (Handy)
+const NAV_GROUPS = () => [['Planung', ['plan', 'open', 'spielplan']], ['Ich', ['mine', 'hours']], ['Team', ['chat', 'todos', 'people']], ...(isAdmin() ? [['Verwaltung', ['settings', 'log']]] : [])];
+const NAV_ICON = { plan: '▦', open: '✦', spielplan: '♫', mine: '◉', hours: '◷', chat: '✉', todos: '☑', people: '☺', settings: '⚙', log: '≡' };
+const TAB_MAIN = ['mine', 'open', 'plan', 'chat'];
 function render() {
-  app.innerHTML = `<header><h1>bijoubijou</h1><span class="me">${esc(S.me.name)}${isAdmin() ? ' · Admin' : ''}</span><button class="small" id="logout" style="color:#fff;background:transparent;border-color:#555">Abmelden</button></header>${S.me.weak_pin ? '<div class="pinwarn">⚠ Deine Admin-PIN ist noch <b>1234</b> und steht öffentlich im Code. Bitte unter <b>Mein Plan → Neue PIN</b> ändern, bevor andere die App nutzen.</div>' : ''}
-  <nav>${VIEWS().map(([k, n]) => `<button data-v="${k}" class="${S.view === k ? 'active' : ''}">${n}${k === 'open' && openCount() ? `<span class="badge">${openCount()}</span>` : ''}</button>`).join('')}</nav><main id="main"></main><div id="drawer"></div>`;
-  app.querySelectorAll('nav button').forEach(b => b.onclick = () => { S.view = b.dataset.v; render(); });
+  const name = Object.fromEntries(VIEWS()), oc = openCount();
+  const item = (k) => `<button data-v="${k}" class="${S.view === k ? 'active' : ''}"><span class="ic">${NAV_ICON[k]}</span><span class="lbl">${name[k]}</span>${k === 'open' && oc ? `<span class="badge">${oc}</span>` : ''}</button>`;
+  const groups = NAV_GROUPS().map(([t, ks]) => `<h6>${t}</h6>${ks.map(item).join('')}`).join('');
+  app.innerHTML = `<aside class="side"><div class="side-logo">bijoubijou</div><nav>${groups}</nav></aside>
+  <div class="content"><header><h1>${name[S.view] || ''}</h1><span class="me">${esc(S.me.name)}${isAdmin() ? ' · Admin' : ''}</span><button class="small" id="logout">Abmelden</button></header>${S.me.weak_pin ? '<div class="pinwarn">⚠ Deine Admin-PIN ist noch <b>1234</b> und steht öffentlich im Code. Bitte unter <b>Mein Plan → Neue PIN</b> ändern, bevor andere die App nutzen.</div>' : ''}<main id="main"></main></div>
+  <nav class="tabbar">${TAB_MAIN.map(item).join('')}<button data-more class="${TAB_MAIN.includes(S.view) ? '' : 'active'}"><span class="ic">•••</span><span class="lbl">Mehr</span></button></nav>
+  ${S.more ? `<div class="more-bg" id="moreBg"></div><div class="more-sheet"><nav>${groups}</nav></div>` : ''}<div id="drawer"></div>`;
+  app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { S.view = b.dataset.v; S.more = false; render(); window.scrollTo(0, 0); });
+  app.querySelector('[data-more]').onclick = () => { S.more = !S.more; render(); };
+  if ($('#moreBg')) $('#moreBg').onclick = () => { S.more = false; render(); };
   $('#logout').onclick = async () => { await api('/logout'); location.reload(); };
   renderView(); renderDrawer();
 }
@@ -74,21 +85,26 @@ async function renderView() {
 
 // ---------- Plan ----------
 function monthDays(ym) { const [y, mo] = ym.split('-').map(Number); const n = new Date(y, mo, 0).getDate(); return Array.from({ length: n }, (_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`); }
+const isMineShift = (s) => s.gewerke.some(g => g.assignments.some(a => a.person_id === S.me.id && a.status !== 'frei'));
 function shiftCard(s) {
-  const mine = s.gewerke.some(g => g.assignments.some(a => a.person_id === S.me.id && a.status !== 'frei'));
-  const chips = s.gewerke.filter(g => g.demand || g.assignments.length).map(g => {
-    const names = g.assignments.filter(a => a.status !== 'frei').map(a => { const b = budgetOf(a.person_id, s.date); const n = esc(a.person_name.split(' ')[0]) + (a.status === 'tausch' ? ' 🔄' : ''); return b.level === 'ok' ? n : `<u class="bud-${b.level}" title="${b.hours} h im Monat – ${b.level === 'bad' ? 'Budget/Minijob-Grenze überschritten' : 'über 85 % des Budgets'}">${n}${b.level === 'bad' ? ' ⚠' : ''}</u>`; });
-    const label = `${g.gewerk.short} ${g.filled}/${g.demand}${names.length ? ' ' + names.join(', ') : ''}`;
+  const lines = s.gewerke.filter(g => g.demand || g.assignments.length).map(g => {
+    const names = g.assignments.filter(a => a.status !== 'frei').map(a => {
+      const b = budgetOf(a.person_id, s.date); let n = esc(a.person_name.split(' ')[0]);
+      if (b.level !== 'ok') n = `<u class="bud-${b.level}" title="${b.hours} h im Monat – ${b.level === 'bad' ? 'Budget/Minijob-Grenze überschritten' : 'über 85 % des Budgets'}">${n}${b.level === 'bad' ? ' ⚠' : ''}</u>`;
+      return a.status === 'tausch' ? `<span class="pl-sw" title="zum Tausch angeboten – bleibt eingeteilt, bis jemand übernimmt">${n} ⇄</span>` : n;
+    });
+    const all = [...names, ...Array.from({ length: g.open }, () => '<span class="pl-free" title="freigegeben – wer übernimmt?">frei</span>'), ...Array.from({ length: g.missing }, () => '<span class="pl-off">offen</span>')];
     const rm = isAdmin() && g.demand ? `<button class="pl-rm" data-slot-rm="${g.gewerk.id}" title="Einen ${esc(g.gewerk.name)}-Platz entfernen">×</button>` : '';
-    return `<span class="chip ${g.missing ? 'miss' : ''}" style="background:${g.gewerk.color}">${label}${rm}</span>${g.open ? `<span class="chip frei">${g.gewerk.short} frei</span>` : ''}${g.swap ? `<span class="chip frei" title="zum Tausch angeboten – bleibt besetzt, bis jemand übernimmt">${g.gewerk.short} 🔄 Tausch</span>` : ''}`;
+    return `<div class="pl-ln"><span class="pl-g" style="color:${g.gewerk.color}" title="${esc(g.gewerk.name)}">${esc(g.gewerk.short)}</span><span class="pl-n">${all.join(', ') || '–'}${rm}</span></div>`;
   }).join('');
   const addSlot = isAdmin() ? `<select class="pl-add" data-slot-add="${s.id}" title="Arbeitsplatz hinzufügen"><option value="">+ Arbeitsplatz</option>${s.gewerke.map(g => `<option value="${g.gewerk.id}">${esc(g.gewerk.name)} (${g.demand} → ${g.demand + 1})</option>`).join('')}</select>` : '';
   const delShift = isAdmin() ? `<button class="pl-del" data-shift-del="${s.id}" title="Schicht löschen">✕</button>` : '';
   const perf = s.performances.length ? `${s.performances.length} Vorst. · ${s.performances[0].time}–${s.performances[s.performances.length - 1].time}` : 'ohne Vorstellung';
-  return `<div class="shift ${s.status} ${mine ? 'mine' : ''}" data-s="${s.id}"><div class="t">${kindName(s.kind)} ${s.start}–${s.end}${s.peak ? ' · ★' : ''}${s.note ? ' · ' + esc(s.note) : ''}</div><div class="perf">${esc(perf)}</div><div class="chips">${chips}</div>${addSlot}${delShift}</div>`;
+  const st = s.missing ? `<span class="pl-st bad">${s.missing} offen</span>` : '<span class="pl-st ok">✓</span>';
+  return `<div class="shift ${s.status} ${isMineShift(s) ? 'mine' : ''} ${S.drawer === s.id ? 'sel' : ''}" data-s="${s.id}"><div class="pl-z"><span class="pl-k">${kindName(s.kind)}</span>${s.start}–${s.end}${s.peak ? ' ★' : ''}${st}</div><div class="pl-perf">${esc(perf)}${s.note ? ' · ' + esc(s.note) : ''}</div>${lines}${addSlot}${delShift}</div>`;
 }
 function emptyShift(date, kind, cls = '') {
-  return isAdmin() ? `<div class="empty ${cls}"><button class="small pl-new" data-new-shift="${date}" data-kind="${kind}">+ ${kindName(kind)}</button></div>` : `<div class="empty ${cls}">–</div>`;
+  return isAdmin() ? `<div class="empty ${cls}"><button class="small pl-new" data-new-shift="${date}" data-kind="${kind}">+ ${kindName(kind)}</button></div>` : `<div class="empty ${cls}"></div>`;
 }
 function viewPlan(m) {
   const days = monthDays(S.month);
@@ -97,20 +113,25 @@ function viewPlan(m) {
   const pm = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`, nm = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
   const avail = {}; for (const a of S.availability) (avail[a.date] ||= []).push(a);
   const open = S.shifts.filter(s => s.date.startsWith(S.month)).reduce((n, s) => n + s.missing, 0);
-  m.innerHTML = `<div class="plan-controls"><button id="pm">‹</button><h2 style="margin:0">${MON[mo - 1]} ${y}</h2><button id="nm">›</button>
+  const flt = S.planFilter || 'all';
+  m.innerHTML = `<div class="plan-controls"><button id="pm">‹</button><h2>${MON[mo - 1]} ${y}</h2><button id="nm">›</button>
+    <span class="seg">${[['all', 'Alle'], ['open', 'Nur offen'], ['mine', 'Meine']].map(([k, n]) => `<button data-flt="${k}" class="${flt === k ? 'on' : ''}">${n}</button>`).join('')}</span>
     <span class="pill ${open ? 'bad' : 'ok'}">${open ? open + ' Plätze offen' : 'alles besetzt'}</span>${isAdmin() ? (() => { const over = S.people.filter(p => p.active && budgetOf(p.id, S.month + '-01').level === 'bad'); return over.length ? `<span class="pill bad" title="${esc(over.map(p => p.name).join(', '))}">⚠ ${over.length} über Budget</span>` : ''; })() : ''}
     ${isAdmin() ? `<button class="right small" id="addShift">+ Schicht</button><button class="small primary" id="planBtn" title="Offene Plätze nach Regeln verteilen (erst Vorschau)">Dienstplan vorschlagen</button><button class="small" id="regen" title="Schichten aus dem Spielplan nachziehen">Aus Spielplan aktualisieren</button><button class="small" onclick="window.print()">Drucken</button>` : ''}</div>
     ${isAdmin() && S.planner ? plannerCard() : ''}
-    <div class="legend"><span><i style="background:var(--ok)"></i>voll besetzt</span><span><i style="background:var(--bad)"></i>offen</span><span><i style="border:2px dashed var(--warn)"></i>🔄 Tausch gesucht</span><span>★ Spitzentag (höhere Besetzung)</span><span>Rahmen = du bist eingeteilt</span><span><u class="bud-warn">Name</u> = über 85 % Budget</span><span><u class="bud-bad">Name ⚠</u> = Stunden/Minijob überschritten</span></div>
-    <div class="card" style="margin-top:10px">${days.map(d => {
+    <div class="legend"><span><b class="pl-off">offen</b> = Platz unbesetzt</span><span><b class="pl-free">frei</b> = freigegeben</span><span><span class="pl-sw">Name ⇄</span> = Tausch angeboten</span><span>★ Spitzentag (höhere Besetzung)</span><span><i style="background:var(--accent);width:3px"></i>du bist eingeteilt</span><span><u class="bud-warn">Name</u> = über 85 % Budget</span><span><u class="bud-bad">Name ⚠</u> = Stunden/Minijob überschritten</span></div>
+    <div class="card pl-tab" style="margin-top:10px"><div class="day pl-head"><span>Tag</span><span>Tagschicht</span><span>Abendschicht</span></div>${days.map(d => {
       const ss = S.shifts.filter(s => s.date === d); const tag = ss.find(s => s.kind === 'tag'), mid = ss.find(s => s.kind === 'mitte'), ab = ss.find(s => s.kind === 'abend');
+      if (flt === 'open' && !ss.some(s => s.missing)) return '';
+      if (flt === 'mine' && !ss.some(isMineShift)) return '';
       const hol = ['2026-12-24', '2026-12-25', '2026-12-26', '2026-12-31', '2027-01-01'].includes(d);
       const av = (avail[d] || []).filter(a => a.status === 'no').map(a => person(a.person_id)?.name.split(' ')[0]).filter(Boolean);
       if (!ss.length && (d < S.season.start || d > S.season.end)) return '';
-      return `<div class="day ${d === today() ? 'today' : ''} ${mid ? 'day3' : ''}"><div class="dh">${fmtD(d)}${hol ? '<span class="hol"> Feiertag</span>' : ''}<small>${ss.length ? '' : 'spielfrei'}${av.length ? `<span title="nicht verfügbar">⛔ ${esc(av.join(', '))}</span>` : ''}</small></div>
-        ${tag ? shiftCard(tag) : emptyShift(d, 'tag', isAdmin() ? '' : 'hide-m')}${mid ? shiftCard(mid) : ''}${ab ? shiftCard(ab) : emptyShift(d, 'abend')}</div>`;
-    }).join('')}</div>`;
+      return `<div class="day ${d === today() ? 'today' : ''} ${mid ? 'day3' : ''}"><div class="dh">${fmtD(d)}${hol ? '<span class="hol">Feiertag</span>' : ''}<small>${ss.length ? '' : 'spielfrei'}${av.length ? `<span title="nicht verfügbar">⛔ ${esc(av.join(', '))}</span>` : ''}</small></div>
+        ${tag ? shiftCard(tag) : emptyShift(d, 'tag', isAdmin() ? '' : 'hide-m')}${mid ? shiftCard(mid) : ''}${ab ? shiftCard(ab) : emptyShift(d, 'abend', isAdmin() ? '' : 'hide-m')}</div>`;
+    }).join('') || '<div class="empty" style="padding:20px">Keine passenden Tage in diesem Monat.</div>'}</div>`;
   $('#pm').onclick = () => { S.month = pm; renderView(); }; $('#nm').onclick = () => { S.month = nm; renderView(); };
+  m.querySelectorAll('[data-flt]').forEach(b => b.onclick = () => { S.planFilter = b.dataset.flt; renderView(); });
   m.querySelectorAll('.shift').forEach(el => el.onclick = () => openShift(Number(el.dataset.s)));
   if (isAdmin()) {
     const act = async (fn) => { try { await fn(); } catch (e) { toast(e.message, true); } };
@@ -147,10 +168,11 @@ function bindPlanner(m) {
 }
 
 // ---------- Schicht-Drawer ----------
-async function openShift(id) { S.drawer = id; renderDrawer(); }
+async function openShift(id) { S.drawer = id; renderDrawer(); document.querySelectorAll('.shift[data-s]').forEach(el => el.classList.toggle('sel', Number(el.dataset.s) === id)); }
 function renderDrawer() {
   const d = $('#drawer'); if (!d) return;
-  if (!S.drawer) { d.innerHTML = ''; return; }
+  document.body.classList.toggle('insp-open', !!S.drawer && S.shifts.some(x => x.id === S.drawer));
+  if (!S.drawer) { d.innerHTML = ''; document.querySelectorAll('.shift.sel').forEach(el => el.classList.remove('sel')); return; }
   const s = S.shifts.find(x => x.id === S.drawer); if (!s) { S.drawer = null; d.innerHTML = ''; return; }
   const admin = isAdmin();
   const items = S.checklist.filter(c => s.gewerke.some(g => g.gewerk.id === c.gewerk_id && (admin || g.assignments.some(a => a.person_id === S.me.id))));
@@ -230,8 +252,12 @@ async function viewMine(m) {
   m.innerHTML = `${ciCard}<div class="card"><h2>Mein Plan</h2>
     <div class="row"><div class="grow">${hoursBar(h, S.me)}</div></div>
     <div class="mute">Gewerke: ${myGw().map(id => `<span class="chip" style="background:${gw(id).color}">${esc(gw(id).name)}</span>`).join(' ') || 'keine zugeordnet'}</div>
-    <table style="margin-top:8px"><tr><th>Datum</th><th>Schicht</th><th>Gewerk</th><th>Kommzeit</th><th>Ende</th><th>Std</th><th></th></tr>
-    ${mine.map(({ s, g, a }) => `<tr class="${a.status === 'tausch' ? 'warn' : ''}"><td>${fmtD(s.date)}</td><td>${kindName(s.kind)}</td><td><span class="chip" style="background:${g.gewerk.color}">${esc(g.gewerk.name)}</span></td><td><b>${a.arrive_calc}</b>${a.arrive_calc !== s.start ? `<small class="mute"> (Beginn ${s.start})</small>` : ''}</td><td>${a.actual_end || a.end_calc}</td><td>${a.hours}${a.checkin_ts ? ' <span class="pill ok" title="eingecheckt">✓</span>' : ''}</td><td>${a.status === 'tausch' ? '<span class="pill warn">🔄 Tausch angeboten</span>' : a.status === 'angefragt' ? '<span class="pill warn">angefragt</span>' : ''}<button class="small" data-open="${s.id}">Details</button></td></tr>`).join('') || '<tr><td colspan="7" class="mute">Noch keine Schichten. Schau unter „Offen“.</td></tr>'}</table>
+    ${(() => {
+      const row = ({ s, g, a }) => `<button class="ml-r ${a.status === 'tausch' ? 'warn' : ''}" data-open="${s.id}"><span class="dot" style="background:${g.gewerk.color}"></span><span class="ml-main"><b>${fmtD(s.date)}</b><small>${esc(g.gewerk.name)} · ${kindName(s.kind)}${a.status === 'tausch' ? ' · 🔄 Tausch angeboten' : a.status === 'angefragt' ? ' · angefragt' : ''}</small></span><span class="ml-side"><b>${a.arrive_calc}</b>–${a.actual_end || a.end_calc}<small>${a.hours} h${a.checkin_ts ? ' · ✓ eingecheckt' : ''}</small></span></button>`;
+      const next = mine.filter(x => x.s.date >= tdy), past = mine.filter(x => x.s.date < tdy).reverse();
+      return `<h3>Nächste Schichten</h3>${next.length ? `<div class="ml-list">${next.map(row).join('')}</div>` : '<p class="mute">Keine kommenden Schichten. Schau unter „Offen“.</p>'}
+      ${past.length ? `<details class="ml-past"><summary>Vergangene Schichten (${past.length})</summary><div class="ml-list">${past.map(row).join('')}</div></details>` : ''}`;
+    })()}
     <h3>Kalender-Abo</h3><p class="mute">Diesen Link in Apple/Google-Kalender als Abo einfügen, dann stehen deine Schichten mit Kommzeit automatisch im Handy:</p><input readonly value="${icsUrl}" onclick="this.select()"></div>
     <div class="card"><h3>Meine Verfügbarkeit</h3><p class="mute">Tage antippen: 1× = <b>kann nicht</b>, 2× = <b>unsicher</b>, 3× = wieder frei. Die Produktion sieht das bei der Planung.</p>
     ${months.map(ym => { const days = monthDays(ym); const first = new Date(ym + '-01T12:00:00').getDay(); return `<h3>${MON[Number(ym.slice(5)) - 1]}</h3><div class="cal">${WD.slice(1).concat(WD[0]).map(w => `<div class="off" style="border:none">${w}</div>`).join('')}${Array.from({ length: (first + 6) % 7 }, () => '<div class="off" style="border:none"></div>').join('')}${days.map(d => { const a = av[d]; const has = S.shifts.some(s => s.date === d); const mineDay = mine.some(x => x.s.date === d); return `<div data-av="${d}" class="${a?.status || ''} ${has ? '' : 'off'} ${mineDay ? 'has' : ''}" title="${esc(a?.note || '')}">${Number(d.slice(8))}</div>`; }).join('')}</div>`; }).join('')}</div>

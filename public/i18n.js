@@ -13,6 +13,11 @@
     'Anmelden': 'Log in', 'Abmelden': 'Log out', 'Deine PIN bekommst du von der Produktionsleitung.': 'You get your PIN from the production management.',
     'Plan': 'Schedule', 'Mein Plan': 'My schedule', 'Offen': 'Open', 'Chat': 'Chat', 'Aufgaben': 'Tasks', 'Stunden': 'Hours', 'Leute': 'People',
     'Spielplan': 'Programme', 'Einstellungen': 'Settings', 'Protokoll': 'Log',
+    // Seitenleiste / Tab-Leiste (Layout „Mac-Fenster“)
+    'Planung': 'Planning', 'Ich': 'Me', 'Team': 'Team', 'Verwaltung': 'Admin', 'Mehr': 'More',
+    'Alle': 'All', 'Nur offen': 'Open only', 'Meine': 'Mine', 'Tagschicht': 'Day shift', 'Abendschicht': 'Evening shift', 'Zwischenschicht': 'Middle shift', 'Tag': 'Day',
+    '= Platz unbesetzt': '= place not filled', '= freigegeben': '= released', '= Tausch angeboten': '= swap offered', 'du bist eingeteilt': 'you are scheduled', 'frei': 'free',
+    'Keine passenden Tage in diesem Monat.': 'No matching days this month.', 'Nächste Schichten': 'Upcoming shifts', 'Keine kommenden Schichten. Schau unter „Offen“.': 'No upcoming shifts. Have a look under “Open”.',
     // Plan
     'alles besetzt': 'fully staffed', '+ Schicht': '+ Shift', 'Aus Spielplan aktualisieren': 'Update from programme', 'Drucken': 'Print',
     'Schichten aus dem Spielplan nachziehen': 'Create missing shifts from the programme',
@@ -193,7 +198,7 @@
         b.setAttribute('data-lang-ui', '1');
         b.onclick = () => setLang(lang === 'en' ? 'de' : 'en');
         if (h) h.insertBefore(b, h.querySelector('#logout')); else box.appendChild(b);
-        b.style.cssText = h ? 'color:#fff;background:transparent;border-color:#555;margin-right:8px' : 'margin-top:10px';
+        b.style.cssText = h ? '' : 'margin-top:10px';
       }
       const b = document.getElementById('langBtn'); if (b) b.textContent = lang === 'en' ? 'EN | DE' : 'DE | EN';
     });
