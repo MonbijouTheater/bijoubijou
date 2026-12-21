@@ -11,6 +11,8 @@ const { DatabaseSync } = require('node:sqlite');
 const { execFileSync, spawn } = require('node:child_process');
 
 const muster = require('./muster.js'); // Schichtmuster je Tag (Früh/Tag/Abend, Einlass und BA je Hütte)
+// Optionale Einstellungen aus .env (Vorlage: .env.example, nie in Git). Schon gesetzte Umgebungsvariablen gehen vor; Tests lesen sie nicht.
+if (!process.env.BB_TEST) { try { process.loadEnvFile(path.join(__dirname, '.env')); } catch (e) { if (e.code !== 'ENOENT') console.warn('.env nicht lesbar:', e.message); } }
 const PORT = Number(process.env.PORT || 3080);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -371,6 +373,36 @@ async function importSpielplan(pid, dry) {
   return { ok: true, read: found.length, added, removed: stale.length, shifts: created, stand: src.stand };
 }
 
+// ---------- Schichtplan aus der Google-Tabelle: über GitHub (MonbijouTheater/schichtplan-bijoubijou-feed, stündlich) ----------
+// Das Repo holt die Tabelle stündlich als Excel-Datei (schichtplan.xlsx) und schreibt stand.json und protokoll.md.
+// Übernommen wird wie bei „Schichtplan 1:1 übernehmen“ (importer.importExact): die Tabelle gilt.
+const GS_REPO = 'MonbijouTheater/schichtplan-bijoubijou-feed';
+const GS_BASE = (process.env.BB_TEST && process.env.BB_SCHICHTPLAN_URL) || `https://api.github.com/repos/${GS_REPO}/contents/`;
+async function loadSchichtplanGoogle() {
+  const { token, via } = githubToken();
+  if (!token) throw new Error('Kein GitHub-Zugang auf dem Server-Mac. Bitte unter „Spielplan → GitHub-Zugang“ einen Schlüssel eintragen.');
+  const file = async (name) => {
+    let r;
+    try { r = await fetch(GS_BASE + name + '?ref=main', { headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github.raw+json', 'user-agent': 'bijoubijou' }, signal: AbortSignal.timeout(30000) }); }
+    catch (e) { throw new Error(`GitHub nicht erreichbar (${e.cause?.code || e.name || e.message}) – Internetverbindung prüfen`); }
+    if (r.status === 401) throw new Error(`GitHub lehnt den Schlüssel ab (abgelaufen oder ungültig). Benutzt wurde ${via}. Bitte unter „Spielplan → GitHub-Zugang“ einen neuen Schlüssel eintragen.`);
+    if (r.status === 403 || r.status === 404) throw new Error(`„${name}“ nicht gefunden. Entweder hat der GitHub-Schlüssel keinen Lesezugriff auf „${GS_REPO}“ (benutzt wurde ${via}; Schlüssel um dieses Repo erweitern), oder der Abruf von Google hat noch nie geklappt (im Repo „protokoll.md“ ansehen).`);
+    if (!r.ok) throw new Error(`GitHub antwortet mit Fehler ${r.status}`);
+    return Buffer.from(await r.arrayBuffer());
+  };
+  const [buf, standBuf] = await Promise.all([file('schichtplan.xlsx'), file('stand.json')]);
+  let stand = {}; try { stand = JSON.parse(standBuf.toString('utf8')); } catch { }
+  return { buf, stand };
+}
+// apply = übernehmen; seen = Stand, den die Vorschau gezeigt hat (hat sich die Tabelle seitdem geändert, erst neu prüfen)
+async function importSchichtplanGoogle(pid, apply, seen) {
+  const src = await loadSchichtplanGoogle();
+  if (apply && seen && src.stand.stand && seen !== src.stand.stand) throw new Error('Die Google-Tabelle hat sich seit der Vorschau geändert. Bitte erst noch einmal „Prüfen“.');
+  const r = importer.importExact(src.buf, apply);
+  if (apply) log(pid, 'schichtplan.google', `Google-Tabelle (Stand ${src.stand.stand || '?'}) übernommen: ${r.shifts} Schichten, ${r.assignments} Einteilungen, ${r.changes.neu.length} neu, ${r.changes.zeit.length} Zeit geändert, ${r.changes.weg.length} entfernt`);
+  return { ...r, stand: src.stand };
+}
+
 // Einmalige Umstellung auf die feste Zeitlogik (Vorläufe, Kassenende, Nachlauf, Schichtteilung)
 if (!get("SELECT 1 FROM settings WHERE key='zeitlogik_v2'")) {
   setSetting('rules', { ...setting('rules'), after_min: 105, after_min_floor: 90, split_min: 360 });
@@ -685,6 +717,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/import/exact' && req.method === 'POST' && need(admin)) {
         let r; try { r = importer.importExact(Buffer.from(String(body.file || ''), 'base64'), !!body.apply); } catch (e) { return json(res, 400, { error: e.message }); }
+        if (body.apply) { planCache.clear(); broadcast({ type: 'people' }); broadcast({ type: 'shifts' }); } return json(res, 200, r);
+      }
+      if (p === '/api/import/google' && req.method === 'POST' && need(admin)) {
+        let r; try { r = await importSchichtplanGoogle(me.id, !!body.apply, body.stand); } catch (e) { log(me.id, 'schichtplan.google.fehler', e.message); return json(res, 400, { error: e.message }); }
         if (body.apply) { planCache.clear(); broadcast({ type: 'people' }); broadcast({ type: 'shifts' }); } return json(res, 200, r);
       }
       if (p === '/api/plan/propose' && req.method === 'POST' && need(admin)) return json(res, 200, planner.propose(body));
