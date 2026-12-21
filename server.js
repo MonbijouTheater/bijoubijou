@@ -123,7 +123,7 @@ function isSchoolDay(date, rules) {
 }
 function computeDayPlan(date) {
   const rules = setting('rules');
-  const perfs = all('SELECT time,audience FROM performances WHERE date=? ORDER BY time', date);
+  const perfs = all('SELECT time,title,audience FROM performances WHERE date=? ORDER BY time', date);
   if (!perfs.length) return null;
   const ps = perfs.map(p => toMin(p.time));
   const parts = muster.dayParts(perfs, all('SELECT * FROM gewerke WHERE active=1'), rules, isSchoolDay(date, rules));
@@ -177,7 +177,7 @@ function regenerateShifts(pid) {
     if (fixed && date >= fixed.from && date <= fixed.to) continue;
     if (monthLocked(date)) continue; // abgerechneter Monat: Schichten bleiben, wie sie sind
     const dp = dayPlan(date);
-    const want = dp.parts;
+    const want = dp?.parts || []; // z. B. Tag nur mit Vermietung: keine Schicht
     for (const w of want) {
       const start = toT(w.s), end = toT(w.e);
       const ex = get('SELECT * FROM shifts WHERE date=? AND kind=?', date, w.kind);
@@ -307,7 +307,7 @@ function githubToken() {
   for (const gh of ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']) { try { const x = execFileSync(gh, ['auth', 'token'], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); if (x) return { token: x, via: 'die GitHub-Anmeldung dieses Server-Macs (gh)' }; } catch { } }
   return { token: '', via: '' };
 }
-const SP_GAST = /Theatersport|Knack den Fall|Stand ?Up|Shakesp|Christmas Carol/i, SP_SONDER = /Vermietung|Party|Variet/i;
+const SP_GAST = muster.GAST_TITLE, SP_SONDER = /Vermietung|Party|Variet/i;
 function spAudience(t, title) {
   const hut = { Jacob: 'Jacobhütte', Willhelm: 'Wilhelmhütte', Wilhelm: 'Wilhelmhütte' }[t.ort] || t.ort;
   const kind = SP_SONDER.test(title) ? 'Sonderfall' : SP_GAST.test(title) ? 'Gastspiel' : t.uhrzeit < '11:00' ? 'Kinder (Schule/Kita)' : / K$| K &|Kind\.|Kinder/.test(title) || t.uhrzeit < '17:00' ? 'Familie' : 'Erwachsene';
@@ -401,6 +401,9 @@ if (!get("SELECT 1 FROM settings WHERE key='zeitlogik_v6'")) {
   for (const sh of all('SELECT id FROM shifts WHERE manual=0 AND id NOT IN (SELECT shift_id FROM assignments)')) { run('DELETE FROM demand WHERE shift_id=?', sh.id); run('DELETE FROM shifts WHERE id=?', sh.id); }
   planCache.clear(); setSetting('zeitlogik_v6', true); setSetting('needs_generate', true);
 }
+// Einmalige Umstellung: Gastspiele ohne BA, Vermietungen ohne eigenes Personal (muster.js). Schichten ohne Einteilung bekommen
+// beim Neuberechnen die neue Besetzung; Tage nur mit Vermietung verlieren ihre leeren automatischen Schichten.
+if (!get("SELECT 1 FROM settings WHERE key='zeitlogik_v7'")) { planCache.clear(); setSetting('zeitlogik_v7', true); setSetting('needs_generate', true); }
 // Einmalige Umstellung: freigegebene Schichten bleiben bei der Person, bis jemand übernimmt
 if (!get("SELECT 1 FROM settings WHERE key='tausch_v1'")) { run("UPDATE assignments SET status='tausch' WHERE status='frei' AND person_id IS NOT NULL"); setSetting('tausch_v1', true); }
 for (const m of setting('hours_locked', [])) freezeMonth(m, true); // schon gesperrte Monate festschreiben (fehlende Werte)

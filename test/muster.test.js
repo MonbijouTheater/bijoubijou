@@ -36,6 +36,29 @@ test('28.12.: Einlass/BA je Hütte, kurze Fenster bleiben in der Schicht, in der
   assert.equal(slots(abend, 1).length, 1); // Kasse geteilt
 });
 
+test('Gastspiel: ADL, Kasse und Einlass, aber keine BA (wie 7.12./14.12.)', () => {
+  const G = (time, title, hut) => ({ time, title, audience: `${hut}hütte · Gastspiel` });
+  const parts = dayParts([G('19:30', 'Theatersport', 'Wilhelm')], gws, rules, false);
+  assert.equal(parts.length, 1);
+  assert.deepEqual([slots(parts[0], 4), slots(parts[0], 1), slots(parts[0], 2), slots(parts[0], 3)],
+    [['17:30-21:15'], ['18:15-20:00'], ['18:30-21:15 Wilhelm'], []]);
+  // Gastspiel nach dem eigenen Programm (18.12. Christmas Carol 22:30): Einlass bleibt bis danach, BA endet mit dem letzten eigenen Stück
+  const late = dayParts([W('16:00'), W('17:30'), W('19:30'), G('22:30', 'A Christmas Carol', 'Wilhelm')], gws, rules, false);
+  const all = (g) => late.flatMap(p => slots(p, g));
+  assert.deepEqual(all(3), ['15:00-21:15 Wilhelm']);
+  assert.equal(all(2).at(-1).split('-')[1], '24:15 Wilhelm');
+  // Gastspiel nur an der Zielgruppe oder nur am Titel erkannt
+  assert.deepEqual(slots(dayParts([{ time: '19:00', title: 'Knack den Fall!', audience: 'Erwachsene' }], gws, rules, false)[0], 3), []);
+});
+
+test('Vermietung: niemand von uns, Tag nur mit Vermietung hat keine Schicht', () => {
+  const V = (time) => ({ time, title: 'Vermietung', audience: 'Wilhelmhütte · Sonderfall' });
+  assert.deepEqual(dayParts([V('16:00'), V('17:00'), V('17:30')], gws, rules, false), []);
+  const parts = dayParts([V('16:00'), V('17:00'), V('17:30'), W('19:00')], gws, rules, false); // 31.01.
+  assert.equal(parts.length, 1);
+  assert.deepEqual([slots(parts[0], 4), slots(parts[0], 3)], [['17:00-20:45'], ['18:00-20:45 Wilhelm']]);
+});
+
 test('Hütte fehlt: Uhrzeit entscheidet, gleiche Uhrzeit = zwei Hütten', () => {
   const parts = dayParts([{ time: '17:30' }, { time: '19:00' }, { time: '19:30' }], gws, rules, false);
   assert.deepEqual(slots(parts[0], 3), ['16:30-21:15 Wilhelm', '18:00-20:45 Jakob']);

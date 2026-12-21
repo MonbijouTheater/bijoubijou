@@ -95,6 +95,8 @@ Alle Werte stehen in **Einstellungen → Gewerke** und lassen sich dort ändern.
 
 - **Teilen:** Ist ein Fenster (bei Einlass/BA: das Fenster einer Hütte) länger als sein „Teilen ab“, wird es in der Mitte (auf 15 min gerundet) in Tag- und Abendschicht geteilt. Kürzere Fenster kommen ganz in die Schicht, in der sie beginnen. Übergabe der ADL ist die Mitte ihres Fensters. Unter „Arbeitstag teilen“ lässt sich das Teilen ganz ausschalten.
 - **Schichtzeit** = Zeit der ADL (wie im Schichtplan). Einlass, BA und Kasse haben ihre eigenen Zeiten und können davor beginnen oder danach enden.
+- **Gastspiele** (Theatersport, Knack den Fall, Stand-up, Shakespeare, Christmas Carol) bringen ihre eigene Bühnencrew mit: ADL, Kasse und Einlass planen sie ein, die **BA nicht**. Ein Gastspiel allein (z. B. Theatersport am Montag) braucht also 3 Personen. Erkannt wird ein Gastspiel an der Zielgruppe „Gastspiel“ oder am Titel.
+- **Vermietungen** (Titel enthält „Vermietung“) besetzen wir nicht. Ein Tag nur mit Vermietung bekommt keine Schicht.
 - **Ferien** ohne Schulvorstellungen stehen unter „Keine Schulvorstellungen“ (z. B. `12-23..01-03`). Dann zählen Vormittagsstücke wie am Wochenende zur Tagschicht.
 - **Von Hand geänderte Schichten** (Zeiten oder Besetzung) werden beim Neuberechnen nicht überschrieben. Die Zeit jedes Gewerks wird auf die Schicht zugeschnitten.
 - **Fester Plan:** Schichten, die per „Schichtplan 1:1 übernehmen“ aus der Excel kamen (Nov./Dez. 2026), und vergangene Tage ändert die App nie automatisch.
@@ -173,10 +175,10 @@ DATA_DIR=/tmp/bb-test PORT=3998 BACKUP_HOURS=0 node server.js
 ## Tests
 
 ```bash
-node --test               # ca. 1 Sekunde, 22 Tests
+node --test               # ca. 1 Sekunde, 24 Tests
 ```
 
-Die Tests starten einen eigenen Server mit leerer Test-Datenbank in einem Temp-Ordner. Die echte Datenbank in `data/` bleibt unberührt. Geprüft werden über die Schnittstelle: Stundenberechnung, Ein-/Auschecken, Monatssperre, Warnungen, CSV, Rechte (Mitarbeitende vs. Admin), Datenschutz und Login-Sperre. `test/muster.test.js` prüft die Schichtregeln ab Januar (Früh-ADL, Teilung, Einlass und BA je Hütte).
+Die Tests starten einen eigenen Server mit leerer Test-Datenbank in einem Temp-Ordner. Die echte Datenbank in `data/` bleibt unberührt. Geprüft werden über die Schnittstelle: Stundenberechnung, Ein-/Auschecken, Monatssperre, Warnungen, CSV, Rechte (Mitarbeitende vs. Admin), Datenschutz und Login-Sperre. `test/muster.test.js` prüft die Schichtregeln ab Januar (Früh-ADL, Teilung, Einlass und BA je Hütte, Gastspiele, Vermietung).
 
 Die Server-Uhr lässt sich nur im Testmodus (`BB_TEST=1`) über `POST /__test/clock` verstellen. Mit `BB_TEST_LOG=1 node test/api.test.js` erscheinen zusätzlich die Fehlermeldungen des Servers.
 
