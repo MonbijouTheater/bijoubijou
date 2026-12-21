@@ -2,6 +2,21 @@
 
 Kurze Anleitungen für den Alltag auf dem Haupt-Mac. Funktionen und Regeln der App stehen in der [README](../README.md).
 
+## Wo läuft was
+
+- **Echtbetrieb:** auf dem Server-Mac von Sebastian im Dauerbetrieb (siehe unten). Das Team erreicht ihn über Tailscale mit https auf Port 8443. Nur hier liegen die echten Daten, und nur hier zählen Update, Spielplan-Abruf und Import.
+- **Andere Macs** (z. B. zum Entwickeln) haben eine eigene Datenbank. Was dort eingetragen wird, sieht das Team nicht.
+- Im Zweifel: In der App unter **Einstellungen → Update** steht, welche Version läuft. Im **Protokoll** sieht man, ob es echte Check-ins von heute gibt.
+
+### Zugänge (ohne Passwörter, nur wo sie liegen)
+
+| Zugang | Wofür | Wo / wer |
+|---|---|---|
+| GitHub-Konto **MonbijouTheater** | Code (`bijoubijou`) und Spielplan-Quelle (`monbijou-intern`) | Produktion |
+| GitHub-Zugang des Server-Macs | Update holen und „Spielplan neu“ lesen | `gh auth login` auf dem Server-Mac oder Schlüssel unter **Spielplan → GitHub-Zugang**. Ablaufdatum des Schlüssels hier notieren: ____ |
+| Tailscale | Zugriff von außen auf den Server-Mac | Konto, an dem der Server-Mac angemeldet ist |
+| Admin-PIN der App | Einteilen, Stunden freigeben, Einstellungen | in der App unter **Leute**; jede Admin-Person kennt ihre eigene |
+
 ## Starten und beenden
 
 - **Starten:** Doppelklick auf `bijoubijou starten.command`. Die App holt beim Start die neueste Version, läuft auf http://localhost:3080 und zeigt die Adresse fürs WLAN.
@@ -78,6 +93,23 @@ Alles, was nach dem Backup eingetragen wurde (Check-ins, Tausch, Chat), ist dana
 3. **„Monat freigeben & sperren“** klicken (nur Admin). Danach ändert niemand mehr etwas an diesem Monat: keine Zeiten, kein Ein-/Auschecken, kein Einteilen, Tauschen oder Löschen, keine Schicht-Änderungen. Planer und Excel-Import lassen den Monat aus. Kommzeit, Ende und Stundensatz jeder Einteilung werden festgeschrieben. Spätere Änderungen an Spielplan oder Stundensätzen ändern den Monat also nicht mehr.
 4. **CSV** herunterladen und an die Lohnabrechnung geben. Die Spalten „Erfassung“ und „Hinweis“ zeigen, ob die Zeit per Check-in, von Hand oder nach Plan erfasst wurde.
 5. Muss doch noch etwas korrigiert werden: Freigabe unter **Stunden** aufheben, korrigieren, wieder freigeben, neue CSV ziehen.
+
+## Neuer Monat, Jahreswechsel, neue Saison
+
+Kurze Checkliste, damit der nächste Monat sauber geplant ist:
+
+1. **Vormonat abschließen** (siehe oben) und **Backup** herunterladen.
+2. **Update** einspielen, damit die neuesten Schichtregeln laufen.
+3. **Spielplan → aus „Spielplan neu“ aktualisieren**. Vorschau prüfen: stimmen Titel, Uhrzeiten und Hütten?
+4. **Einstellungen prüfen:**
+   - **Saison von … bis:** reicht sie bis zum letzten Spieltag? Sonst verlängern, sonst fehlen Schichten.
+   - **Keine Schulvorstellungen:** Schulferien eintragen (z. B. Berliner Winter- und Osterferien), sonst plant die App Frühschichten.
+   - Stundensätze und Zeitregeln der Gewerke.
+5. **Plan** durchsehen: Gibt es zu jedem Spieltag Schichten? Falls nicht: **Plan → Aus Spielplan aktualisieren**. Schichten an Tagen ohne Vorstellung löschen.
+6. **Leute:** Verfügbarkeit, Budgets und neue oder ausgeschiedene Personen pflegen. Die Minijob-Grenze kennt die App nur für 2026 (603 €) und 2027 (633 €). **Vor Januar 2028** muss der neue Wert im Code ergänzt werden (`server.js`, Regel `minijob_2027`), sonst rechnet die App ab 2028 wieder mit 603 €.
+7. Einteilen von Hand oder mit **Plan → Dienstplan vorschlagen** (erst Prüfen, dann Übernehmen).
+8. Kommt der Plan stattdessen als Excel: **Einstellungen → Schichtplan 1:1 übernehmen**, erst Prüfen, dann Übernehmen. Die Vorschau meldet Doppelbelegungen, offene Plätze und zu kurze Ruhezeiten.
+9. Ablaufdatum des GitHub-Schlüssels prüfen (siehe Zugänge).
 
 ## Hilfe bei Fehlern
 
