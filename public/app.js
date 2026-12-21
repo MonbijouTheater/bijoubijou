@@ -464,6 +464,8 @@ function importCard() {
     <div class="row" style="margin-top:6px"><button class="small" id="imTextCheck">Prüfen</button><button class="small primary" id="imTextApply" disabled>Übernehmen</button></div><div id="imTextOut" class="im-out"></div>
     <h3>Excel-Dienstplan (.xlsx)</h3><p class="mute">Liest Personal (Blatt Notizen), Sperrtage (SPERRER) und die Einteilung (Schichtplan; „?“ und leere Namen = offen). Bereits vorhandene Einteilungen werden nicht doppelt angelegt; Plätze richten sich nach den Zeitangaben im Schichtplan.</p>
     <input type="file" id="imFile" accept=".xlsx"><div class="row" style="margin-top:6px"><button class="small" id="imXlCheck">Prüfen</button><button class="small primary" id="imXlApply" disabled>Übernehmen</button></div><div id="imXlOut" class="im-out"></div>
+    <h3>Schichtplan aus der Google-Tabelle</h3><p class="mute">Holt die Google-Tabelle „Schichtplan“. Sie wird jede Stunde (gegen xx:37) abgerufen, sofort geht es mit „Schichtplan jetzt abrufen“ im Projekt schichtplan-bijoubijou-feed. <b>Die Tabelle gilt</b>: Übernehmen gleicht den Plan an wie „1:1 übernehmen“ (Einteilungen kommen dazu, ändern sich oder fallen weg). Check-ins, Berichte und gesperrte Monate bleiben.</p>
+    <div class="row" style="margin-top:6px"><button class="small" id="imGsCheck">Prüfen</button><button class="small primary" id="imGsApply" disabled>Übernehmen</button></div><div id="imGsOut" class="im-out"></div>
     <h3>Schichtplan 1:1 übernehmen (.xlsx)</h3><p class="mute">Blatt „Schichtplan“ oder erstes Blatt mit „Datum“ und „ADL“ in Zeile 1 (Spalten ADL, Kasse, Einlass/BA Wilhelm und Jakob, ADL/Früh, ADL/2., daneben „Team“). Jede Person bekommt genau die Zeiten aus der Tabelle, Früh-Spalten werden eine eigene Frühschicht. <b>Der Plan im Zeitraum der Datei wird an die Tabelle angeglichen</b>: Einteilungen kommen dazu, ändern sich oder fallen weg. Check-ins, Schichtberichte und Aufgaben bleiben erhalten, gesperrte Monate werden übersprungen. Dort legt die App danach keine Schichten mehr automatisch an. Fehlende Personen werden angelegt.</p>
     <input type="file" id="imExFile" accept=".xlsx"><div class="row" style="margin-top:6px"><button class="small" id="imExCheck">Prüfen</button><button class="small primary" id="imExApply" disabled>Übernehmen</button></div><div id="imExOut" class="im-out"></div>
     <h3>Mitarbeiterliste (.xlsx)</h3><p class="mute">Blatt „Mitarbeiterliste“ (Name, Voller Name, Aufgabenbereiche, Stunden / Vertrag, E-Mail, Handy) und „Sperrtage einzeln“. Setzt das Stundenbudget (<i>20h</i> = pro Woche, Monat = Woche × 4,45; <i>20h+</i> / <i>mehr als</i> = 15 % mehr; <i>max. 60h</i> = pro Monat; <i>offen</i> = bleibt), Verfügbarkeit („nur Dezember“, „ab 13.11.“), Gewerke, vollen Namen und Sperrtage. Meldet Einteilungen an Sperrtagen.</p>
@@ -494,18 +496,36 @@ function bindImport() {
       out.textContent = 'Lese …';
       const file = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => no(new Error('Datei nicht lesbar')); r.readAsDataURL(f); });
       const r = await api('/import/exact', { method: 'POST', body: { file, apply } });
+      out.innerHTML = exactHtml(r, apply);
+      $('#imExApply').disabled = apply; if (apply) toast(`Übernommen: ${r.shifts} Schichten, ${r.assignments} Einteilungen`);
+    } catch (e) { out.textContent = ''; toast(e.message, true); }
+  };
+  // Ergebnis von „1:1 übernehmen“ (Excel-Datei oder Google-Tabelle)
+  const exactHtml = (r, apply) => {
       const sec = (title, a, bad) => a.length ? `<details ${bad ? 'open' : ''}><summary class="${bad ? 'over' : ''}">${title}: ${a.length}</summary><ul>${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
-      out.innerHTML = `<b>${apply ? 'Übernommen' : 'Vorschau'}:</b> ${fmtD(r.from)} bis ${fmtD(r.to)} · ${r.shifts} Schichten · ${r.assignments} Einteilungen · ${r.replaced} bisherige Schichten angepasst.${r.gesperrt?.length ? ` <span class="over">Gesperrt, nicht angefasst: ${esc(r.gesperrt.join(', '))}.</span>` : ''}<br>
+      return `<b>${apply ? 'Übernommen' : 'Vorschau'}:</b> ${fmtD(r.from)} bis ${fmtD(r.to)} · ${r.shifts} Schichten · ${r.assignments} Einteilungen · ${r.replaced} bisherige Schichten angepasst.${r.gesperrt?.length ? ` <span class="over">Gesperrt, nicht angefasst: ${esc(r.gesperrt.join(', '))}.</span>` : ''}<br>
         Personen neu: ${esc(list(r.people.created))}. Zugeordnet: ${esc(list(r.people.matched))}.${r.entfernt?.length ? ` Entfernt (fälschlich aus Spaltenköpfen angelegt): ${esc(r.entfernt.join(', '))}.` : ''}`
         + (r.changes ? sec('Neu eingeteilt', r.changes.neu) + sec('Andere Zeiten', r.changes.zeit) + sec('Fällt weg', r.changes.weg) + sec('Bleibt, weil schon eingecheckt', r.changes.behalten, true) : '')
         + sec('„A/B“ aufgelöst', r.aufgeloest || [])
         + sec('Plätze ohne Namen (unbesetzt)', r.offen, true) + sec('Vorstellung ohne ADL (Beginn bis 45 min danach)', r.ungedeckt, true) + sec('Vorstellungstage ohne Schicht im Plan', r.ohneSchicht, true)
         + sec('Doppelt eingeteilt (Zeiten überschneiden sich)', r.doppelt, true) + sec('Zwei Namen auf einem Platz (beide übernommen)', r.zwei, true) + sec(`Mehr als ${S.rules.max_day_h || 10} h an einem Tag`, r.ueberlang, true)
         + sec(`Weniger als ${S.rules.rest_h || 11} h Ruhezeit`, r.ruhe, true) + sec('Technik / Schulung (keine Person)', r.technik) + sec('Schichten an Tagen ohne Vorstellung im Spielplan', r.ohneVorstellung) + sec('Hinweise', r.notes);
-      $('#imExApply').disabled = apply; if (apply) toast(`Übernommen: ${r.shifts} Schichten, ${r.assignments} Einteilungen`);
-    } catch (e) { out.textContent = ''; toast(e.message, true); }
   };
   $('#imExCheck').onclick = () => exact(false); $('#imExApply').onclick = () => exact(true);
+  let gsStand = ''; // Stand der Tabelle, den die Vorschau gezeigt hat
+  const google = async (apply) => {
+    const out = $('#imGsOut');
+    try {
+      if (apply && !confirm('Der Plan wird an die Google-Tabelle angeglichen (Check-ins und Berichte bleiben). Fortfahren?')) return;
+      out.textContent = 'Hole die Google-Tabelle …';
+      const r = await api('/import/google', { method: 'POST', body: { apply, stand: gsStand } });
+      gsStand = r.stand?.stand || '';
+      const st = r.stand?.stand ? `<div class="mute">Stand der Tabelle: ${esc(fmtTs(r.stand.stand))}</div>` : '';
+      out.innerHTML = st + exactHtml(r, apply);
+      $('#imGsApply').disabled = apply; if (apply) toast(`Übernommen: ${r.shifts} Schichten, ${r.assignments} Einteilungen`);
+    } catch (e) { out.textContent = ''; $('#imGsApply').disabled = true; toast(e.message, true); }
+  };
+  $('#imGsCheck').onclick = () => google(false); $('#imGsApply').onclick = () => google(true);
   const staff = async (apply) => {
     const out = $('#imStOut');
     try {

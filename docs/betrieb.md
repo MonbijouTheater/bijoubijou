@@ -13,7 +13,7 @@ Kurze Anleitungen für den Alltag auf dem Haupt-Mac. Funktionen und Regeln der A
 | Zugang | Wofür | Wo / wer |
 |---|---|---|
 | GitHub-Konto **MonbijouTheater** | Code (`bijoubijou`) und Spielplan-Quelle (`monbijou-intern`) | Produktion |
-| GitHub-Zugang des Server-Macs | Update holen und „Spielplan neu“ lesen | `gh auth login` auf dem Server-Mac oder Schlüssel unter **Spielplan → GitHub-Zugang**. Ablaufdatum des Schlüssels hier notieren: ____ |
+| GitHub-Zugang des Server-Macs | Update holen, „Spielplan neu“ und den Google-Schichtplan lesen (Lesezugriff auf `monbijou-intern` **und** `schichtplan-bijoubijou-feed`) | `gh auth login` auf dem Server-Mac oder Schlüssel unter **Spielplan → GitHub-Zugang**. Ablaufdatum des Schlüssels hier notieren: ____ |
 | Tailscale | Zugriff von außen auf den Server-Mac | Konto, an dem der Server-Mac angemeldet ist |
 | Admin-PIN der App | Einteilen, Stunden freigeben, Einstellungen | in der App unter **Leute**; jede Admin-Person kennt ihre eigene |
 
@@ -120,6 +120,8 @@ Kurze Checkliste, damit der nächste Monat sauber geplant ist:
 | Handys erreichen die App nicht | Gleiches WLAN? Startfenster offen? macOS-Frage zu `node` mit „Erlauben“ beantwortet? Notfalls die Adresse mit Zahlen (`http://192.168…:3080`) aus dem Startfenster versuchen. |
 | „Update nicht abrufbar“ | Kein Internet oder keine GitHub-Anmeldung. Die vorhandene Version startet trotzdem. Später erneut versuchen. |
 | Spielplan: „GitHub lehnt den Schlüssel ab“ / „keinen Zugriff auf monbijou-intern“ | Der Abruf läuft auf dem **Server-Mac**, nicht auf deinem Gerät. Dort fehlt ein gültiger Zugang. Auf GitHub (Konto MonbijouTheater) unter Settings → Developer settings → Fine-grained tokens einen Schlüssel anlegen: Repository nur `monbijou-intern`, Recht „Contents: Read-only“. Dann in der App **Spielplan → GitHub-Zugang** einfügen. Den Ablauftermin notieren und rechtzeitig erneuern. |
+| Google-Schichtplan: „schichtplan.xlsx nicht gefunden“ | Entweder fehlt dem GitHub-Schlüssel des Server-Macs das Repo `schichtplan-bijoubijou-feed` (auf GitHub beim Schlüssel unter „Repository access“ ergänzen, Recht „Contents: Read-only“), oder der Abruf von Google klappt nicht. Dann steht der Grund im Repo in `protokoll.md` (meist: Tabelle nicht für „Jeder mit dem Link“ freigegeben). |
+| Google-Schichtplan: Änderung fehlt noch | Der Abruf läuft stündlich gegen xx:37. Sofort: `Schichtplan jetzt abrufen.command` im Projekt schichtplan-bijoubijou-feed doppelklicken oder auf GitHub unter Actions → „Schichtplan abrufen“ → Run workflow. |
 | „Update nicht möglich: lokale Änderungen“ | Im Ordner wurde eine Datei von Hand geändert. Nicht selbst löschen, sondern Technik fragen. |
 | „Kein Git-Ordner“ / „nicht auf main“ | Diese Kopie kann sich nicht selbst aktualisieren (z. B. ZIP oder „Version ausprobieren“). Den Haupt-Ordner mit `bijoubijou starten.command` nutzen. |
 | Anmeldung gesperrt | Nach 5 falschen PINs ist 15 min Pause. Abwarten. |

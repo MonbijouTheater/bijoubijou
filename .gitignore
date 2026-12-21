@@ -9,3 +9,15 @@ data/*.log
 .tools/
 .dribbler/
 data/backups/
+
+# Geheimnisse und persönliche Daten nie hochladen
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.claude/settings.local.json
+# Excel-Schichtpläne und CSV-Exporte enthalten Namen und Stunden
+*.xlsx
+*.xls
+*.csv

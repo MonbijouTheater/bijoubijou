@@ -14,6 +14,7 @@ Sie läuft auf einem Mac (oder jedem Rechner mit Node 22.5 oder neuer). Einen Da
 | **Kopien zum Ausprobieren** | Jeder andere Mac mit diesem Ordner, z. B. `localhost:3080`. Eigene Datenbank, hat mit dem Echtbetrieb nichts zu tun. |
 | **Code** | GitHub, Repo `MonbijouTheater/bijoubijou`, Branch `main`. |
 | **Spielplan-Quelle** | Google-Tabelle „Spielplan neu“ → privates Repo `MonbijouTheater/monbijou-intern` (`spielplan.json`, stündlich). |
+| **Schichtplan-Quelle** | Google-Tabelle „Schichtplan“ → privates Repo `MonbijouTheater/schichtplan-bijoubijou-feed` (`schichtplan.xlsx`, stündlich gegen xx:37). |
 | **Daten** | `data/huettenplan.sqlite` auf dem Server-Mac, Backups in `data/backups/`. Nie in Git. |
 
 Eine Änderung am Code kommt so in den Echtbetrieb: Änderung speichern → nach `main` mergen → auf dem Server-Mac **Einstellungen → Update** klicken (siehe [Entwicklung](#entwicklung)).
@@ -130,6 +131,7 @@ Immer erst **„Prüfen“**, dann **„Übernehmen“**. Namen landen nur in de
 
 - **Einstellungen → „Team und Dienstplan einlesen“:** Personalliste als Text (z. B. `Max Muster 25h/w ADL`, `Tom Probe, Schichten sind fix`, `Lea Muster, kann noch 30h im Dezember. BA/Kasse`) und/oder die Excel-Datei (Blätter *Notizen* = Personal und Gewerke, *SPERRER* = gesperrte Tage, *Schichtplan* = Einteilung; „?“ und leere Namen = offener Platz).
   Regelzeilen werden erkannt, z. B. „Wenn Helena und Finn am gleichen Tag arbeiten, bitte so lassen.“ oder „ADL im November ist fix.“
+- **Einstellungen → „Schichtplan aus der Google-Tabelle“:** Holt die Google-Tabelle „Schichtplan“ über das Repo `MonbijouTheater/schichtplan-bijoubijou-feed` (dort stündlich abgerufen, sofort mit „Schichtplan jetzt abrufen.command“) und übernimmt sie genau wie „Schichtplan 1:1 übernehmen“: **Die Tabelle gilt** (Entscheidung 21.12.2026). Wer in der App tauscht oder einteilt, muss das auch in der Tabelle eintragen, sonst macht der nächste Abgleich es rückgängig. Hat sich die Tabelle zwischen Prüfen und Übernehmen geändert, verlangt die App erneut „Prüfen“. Ergebnis und Fehler stehen im Protokoll (`schichtplan.google`, `schichtplan.google.fehler`).
 - **Einstellungen → „Schichtplan 1:1 übernehmen“:** Liest das Blatt „Schichtplan“ oder das erste Blatt mit „Datum“ und „ADL“ in Zeile 1. Die Spalten werden am Kopf erkannt: ADL, Kasse, Einlass-W./BA-W. (Wilhelm), Einlass-J./BA-J. (Jakob), ADL/Früh und ADL/2. (Schulvormittag), rechts daneben jeweils „Team“ mit dem Namen. Jede Person bekommt genau die Zeiten ihres Platzes. Muster der Tabelle:
   - Die Früh-Spalten eines Tages werden eine eigene Frühschicht, auch wenn sie in derselben Zeile wie der Nachmittag stehen.
   - Jede Zeile mit ADL ist eine Schicht. Eine Zeile ohne ADL gehört zur Schicht desselben Tages, mit der sie sich am meisten überschneidet.
@@ -170,6 +172,8 @@ DATA_DIR=/tmp/bb-test PORT=3998 BACKUP_HOURS=0 node server.js
 | `GITHUB_TOKEN` | Schlüssel für „Spielplan neu“, falls keiner in der App gespeichert ist und `gh` fehlt | – |
 | `BB_RESTART` | `1` im Dauerbetrieb: nach einem Update beendet sich der Server, launchd startet ihn neu | – |
 | `BB_TEST` | nur für Tests: Server-Uhr lässt sich verstellen | – |
+
+Die Werte können auch in einer Datei `.env` im Projektordner stehen (Vorlage: `.env.example`). Werte, die schon beim Start gesetzt sind (z. B. in `de.bijoubijou.plist`), gehen vor. `.env` wird nie hochgeladen. Einen GitHub-Schlüssel deshalb nur dort oder in der App eintragen, nie in eine Datei im Repo.
 
 **Schichtregeln ändern:** Die Regeln stehen in `muster.js` (Früh/Tag/Abend, Einlass und BA je Hütte) und `computeDayPlan` in `server.js`. Muss die echte Datenbank dabei einmalig umgestellt werden (z. B. neue Standardwerte bei den Gewerken), kommt in `server.js` ein neuer Block nach dem Muster `zeitlogik_v6` dazu (nächster: `zeitlogik_v7`). Er läuft genau einmal beim Start nach dem Update, setzt `needs_generate` und baut nur automatisch angelegte Schichten **ohne** Einteilung neu auf. Fester Plan, von Hand geänderte Schichten und Vergangenes bleiben.
 

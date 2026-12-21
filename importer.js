@@ -501,7 +501,7 @@ module.exports = (ctx) => {
     else { const m = /nur (?:im )?(\p{L}+)/iu.exec(t); if (m && monthDates(m[1])) r.win = monthDates(m[1]); else r.win = windowIn(t); }
     return r;
   }
-  // Person zu einem Namen der Liste finden: Vorname (auch Kurzform wie Doro/Dorothea), Nachname passend zum Initial („Juliane T“ = „Juliane Torhorst“);
+  // Person zu einem Namen der Liste finden: Vorname (auch Kurzform wie Doro/Dorothea), Nachname passend zum Initial („Juliane T“ = „Juliane Tanner“);
   // erst Personen mit passendem Nachnamen, dann solche ohne Nachnamen.
   function matchStaff(people, short, full, used) {
     const toks = norm(full || short).split(' ').filter(Boolean), shortToks = norm(short).split(' ').filter(Boolean);
