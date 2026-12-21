@@ -18,6 +18,17 @@ test('Schulvormittag: Frühschicht nur ADL, eine je Hütte (07:30 und 08:30)', (
   assert.deepEqual(slots(parts[0], 4), ['07:30-13:00 Jakob', '08:30-11:30 Wilhelm']);
 });
 
+test('Schulvormittag mit 11:00 in beiden Hütten: auch die zweite Früh-ADL bleibt bis 13:00 (Entscheidung 21.12.2026)', () => {
+  const parts = dayParts([W('09:30'), J('09:30'), W('11:00'), J('11:00')], gws, rules, true);
+  assert.deepEqual(slots(parts[0], 4), ['07:30-13:00 Wilhelm', '08:30-13:00 Jakob']);
+});
+
+test('Wochentagabend Jakob 17:00–21:00: Einlass und BA je eine Person durchgehend (Entscheidung 21.12.2026)', () => {
+  const parts = dayParts([W('16:00'), J('17:00'), W('17:30'), J('19:00'), W('19:30'), J('21:00')], gws, rules, false);
+  const all = (g) => parts.flatMap(p => slots(p, g)).filter(x => x.endsWith('Jakob'));
+  assert.deepEqual([all(2), all(3)], [['16:00-22:45 Jakob'], ['16:00-22:45 Jakob']]);
+});
+
 test('Wochenende: Vormittagsstück gehört zur Tagschicht, keine Frühschicht', () => {
   const parts = dayParts([W('11:00'), J('13:30'), W('14:00'), J('15:30'), W('16:00'), J('17:00'), W('17:30'), J('19:00'), W('19:30'), J('21:00'), W('21:15')], gws, rules, false);
   assert.equal(parts.length, 2);
