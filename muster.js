@@ -7,10 +7,16 @@
 //   (Fenster vom ersten bis zum letzten Stück dieser Hütte). Beginn = Stück − Vorlauf, Ende = Stück + „Ende nach letztem Stück“.
 // - Ist ein Fenster länger als „Teilen ab“ des Gewerks, wird es in der Mitte (auf 15 min) in Tag- und Abendschicht geteilt.
 //   Kürzere Fenster kommen in die Schicht, in der sie beginnen (Übergabe = Mitte des ADL-Fensters).
+// - Gastspiele (Theatersport, Knack den Fall, Christmas Carol …) bringen ihre eigene Bühnencrew mit: ADL, Kasse und Einlass planen sie
+//   mit ein, die BA nicht. Vermietungen besetzen wir gar nicht (wie im Dezember 2026).
 // Ergebnis je Schicht: { s, e (= Zeit der ADL), win: { gewerk_id: [Beginn, Ende] }, slots: { gewerk_id: [[Beginn, Ende, Hütte], …] }, school }
 // (Minuten ab 0 Uhr, Ende kann über 1440 liegen). slots = ein Eintrag je Platz, Besetzung = Anzahl der Plätze.
 
 const PER_HUT = new Set(['E', 'BA']); // Gewerke, die je Hütte planen
+const NO_GAST = new Set(['BA']); // Gewerke, die bei Gastspielen nicht gebraucht werden
+const GAST_TITLE = /Theatersport|Knack den Fall|Stand ?Up|Shakesp|Christmas Carol/i;
+const isGast = (p) => /Gastspiel/i.test(p.audience || '') || GAST_TITLE.test(p.title || '');
+const isFree = (p) => /Vermietung/i.test(`${p.title || ''} ${p.audience || ''}`); // Vorstellung ohne eigenes Personal
 const HUT_NAME = { W: 'Wilhelm', J: 'Jakob' };
 // Übliche Anfangszeiten je Hütte (aus „Spielplan neu“), falls die Hütte beim Stück nicht angegeben ist
 const TIME_HUT = { '11:00': 'W', '14:00': 'W', '16:00': 'W', '17:30': 'W', '19:30': 'W', '21:15': 'W', '13:30': 'J', '15:30': 'J', '17:00': 'J', '19:00': 'J', '21:00': 'J' };
@@ -29,7 +35,7 @@ function withHuts(perfs) {
 }
 
 function dayParts(perfs, gws, rules, schoolDay) {
-  const ps = withHuts(perfs); if (!ps.length) return [];
+  const ps = withHuts(perfs).filter(p => !isFree(p)); if (!ps.length) return [];
   const adl = gws.find(g => g.short.toUpperCase() === 'ADL');
   const school = adl && schoolDay ? ps.filter(p => p.m < 12 * 60) : [];
   const main = ps.filter(p => !school.includes(p));
@@ -47,7 +53,9 @@ function dayParts(perfs, gws, rules, schoolDay) {
     // Fenster je Gewerk (und je Hütte bei Einlass/BA)
     const wins = [];
     for (const g of gws) {
-      const groups = PER_HUT.has(g.short.toUpperCase()) ? byHut(main) : [[null, main]];
+      const list = NO_GAST.has(g.short.toUpperCase()) ? main.filter(p => !isGast(p)) : main;
+      if (!list.length) continue;
+      const groups = PER_HUT.has(g.short.toUpperCase()) ? byHut(list) : [[null, list]];
       for (const [h, l] of groups) { const w = [l[0].m - (g.lead_min || 0), l[l.length - 1].m + endAfter(g)]; if (w[1] > w[0]) wins.push({ g, w, hut: h ? HUT_NAME[h] : '' }); }
     }
     const long = (x) => rules.split_mode !== 'off' && x.w[1] - x.w[0] > (x.g.split_min || 450);
@@ -73,4 +81,4 @@ function dayParts(perfs, gws, rules, schoolDay) {
 }
 function collect(list) { const o = {}; for (const [g, w, hut] of list) (o[g.id] ||= []).push([w[0], w[1], hut]); return o; }
 
-module.exports = { dayParts, withHuts, PER_HUT, toMin };
+module.exports = { dayParts, withHuts, PER_HUT, toMin, GAST_TITLE, isGast, isFree };

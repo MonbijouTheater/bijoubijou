@@ -456,9 +456,9 @@ module.exports = (ctx) => {
         }
       }
       const planDates = new Set(shifts.map(x => x.date));
-      for (const { date } of all('SELECT DISTINCT date FROM performances WHERE date>=? AND date<=? ORDER BY date', d0, d1)) if (!planDates.has(date) && !isLocked(date)) out.ohneSchicht.push(`${dm(date)} (${all('SELECT time FROM performances WHERE date=? ORDER BY time', date).map(p => p.time).join(', ')})`);
+      for (const { date } of all("SELECT DISTINCT date FROM performances WHERE date>=? AND date<=? AND title NOT LIKE '%Vermietung%' ORDER BY date", d0, d1)) if (!planDates.has(date) && !isLocked(date)) out.ohneSchicht.push(`${dm(date)} (${all('SELECT time FROM performances WHERE date=? ORDER BY time', date).map(p => p.time).join(', ')})`);
       for (const d of [...planDates].sort()) {
-        const perfs = all('SELECT time FROM performances WHERE date=? ORDER BY time', d).map(p => toMin(p.time));
+        const perfs = all("SELECT time FROM performances WHERE date=? AND title NOT LIKE '%Vermietung%' ORDER BY time", d).map(p => toMin(p.time)); // Vermietung: ohne eigenes Personal
         if (!perfs.length) { out.ohneVorstellung.push(dm(d)); continue; }
         const adl = shifts.filter(x => x.date === d).flatMap(x => x.ent.filter(e => e.g === 'ADL' && (e.names.length || e.technik)));
         // ADL muss vom Beginn bis 45 min danach da sein (Übergabe zwischen zwei ADL zählt, wenn lückenlos)
