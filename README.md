@@ -80,7 +80,7 @@ Die App rechnet die Schichten jedes Tages aus dem Spielplan aus, nach dem Muster
 | **Tag** | Nachmittag, wenn der Spieltag lang ist (siehe „Teilen“) | ADL, Kasse, Einlass und BA je Hütte |
 | **Abend** | Abend; an kurzen Tagen die einzige Schicht | ADL, Kasse, Einlass und BA je Hütte |
 
-- **Früh-ADL:** Die ADL der Hütte mit dem spätesten Schulstück kommt 120 min vor dem ersten Stück (meist 07:30), die zweite 60 min vor dem ersten Stück ihrer Hütte (meist 08:30). Beide bleiben bis 120 min nach dem letzten Stück ihrer Hütte: 13:00, wenn dort um 11:00 gespielt wird (auch die zweite ADL), sonst 11:30.
+- **Früh-ADL:** Die ADL der Hütte mit dem spätesten Schulstück kommt 120 min vor dem ersten Stück (meist 07:30), die zweite 60 min vor dem ersten Stück ihrer Hütte (meist 08:30). Beide bleiben bis 120 min nach dem letzten Stück ihrer Hütte: Hat ihre Hütte nur ein Stück (09:30), geht sie um 11:30, bei zwei Stücken (09:30 und 11:00) um 13:00. Das gilt auch für die zweite ADL (bestätigt 21.12.2026).
 - **ADL und Kasse** gelten für beide Hütten: Beginn = erstes Stück des Tages − Vorlauf, Ende = letztes Stück + „Ende nach letztem Stück“.
 - **Einlass und BA** planen **je Hütte** (Wilhelm, Jakob): Beginn = erstes Stück dieser Hütte − Vorlauf, Ende = letztes Stück dieser Hütte + „Ende nach letztem Stück“. Spielen beide Hütten, gibt es je zwei Plätze. Wer eingeteilt wird, bekommt die Zeiten des ersten freien Platzes (z. B. Einlass Wilhelm 13:00–17:15, Einlass Jakob 14:30–20:45). Die Hütte kommt aus „Spielplan neu“; fehlt sie, gilt die übliche Uhrzeit (17:00/19:00/21:00 Jakob, 17:30/19:30/21:15 Wilhelm).
 

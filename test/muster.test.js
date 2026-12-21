@@ -11,7 +11,7 @@ const T = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 
 const W = (time) => ({ time, audience: 'Wilhelmhütte · Erwachsene' }), J = (time) => ({ time, audience: 'Jacobhütte · Erwachsene' });
 const slots = (p, g) => (p.slots[g] || []).map(s => `${T(s[0])}-${T(s[1])}${s[2] ? ' ' + s[2] : ''}`);
 
-test('Schulvormittag: Frühschicht nur ADL, eine je Hütte (07:30 und 08:30)', () => {
+test('Schulvormittag: Frühschicht nur ADL, eine je Hütte; ein Stück in der Hütte = bis 11:30, zwei Stücke = bis 13:00 (Entscheidung 21.12.2026)', () => {
   const parts = dayParts([W('09:30'), J('09:30'), J('11:00'), W('16:00'), J('17:00'), W('17:30'), J('19:00'), W('19:30')], gws, rules, true);
   assert.equal(parts[0].school, true);
   assert.deepEqual(Object.keys(parts[0].slots), ['4']);
