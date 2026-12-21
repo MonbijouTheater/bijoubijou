@@ -184,8 +184,15 @@ function regenerateShifts(pid) {
       if (ex) {
         if (ex.manual) continue;
         run('UPDATE shifts SET start=?,end=? WHERE id=?', start, end, ex.id);
-        // noch niemand eingeteilt: Besetzung neu nach den Regeln (z. B. Schulvormittag nur ADL)
-        if (!get('SELECT 1 FROM assignments WHERE shift_id=?', ex.id)) for (const g of gws) { const [a, e] = gwWindow({ date, kind: w.kind, start, end }, g); run('INSERT INTO demand(shift_id,gewerk_id,count) VALUES(?,?,?) ON CONFLICT(shift_id,gewerk_id) DO UPDATE SET count=excluded.count', ex.id, g.id, demandFor(date, w, g, a, e)); }
+        // Besetzung neu nach den Regeln (z. B. Schulvormittag nur ADL). Ist schon jemand eingeteilt, bleibt die Besetzung, nur ein Gewerk,
+        // das in der Schicht nicht mehr gebraucht wird (z. B. BA beim Gastspiel), behält bloß noch die Plätze der schon Eingeteilten.
+        const hasAsg = get('SELECT 1 FROM assignments WHERE shift_id=?', ex.id);
+        for (const g of gws) {
+          const [a, e] = gwWindow({ date, kind: w.kind, start, end }, g), want = demandFor(date, w, g, a, e);
+          if (hasAsg && want) continue;
+          const count = hasAsg ? get("SELECT count(*) n FROM assignments WHERE shift_id=? AND gewerk_id=? AND status!='frei' AND person_id IS NOT NULL", ex.id, g.id).n : want;
+          run('INSERT INTO demand(shift_id,gewerk_id,count) VALUES(?,?,?) ON CONFLICT(shift_id,gewerk_id) DO UPDATE SET count=excluded.count', ex.id, g.id, count);
+        }
         continue;
       }
       const r = run('INSERT INTO shifts(date,kind,start,end) VALUES(?,?,?,?)', date, w.kind, start, end);
@@ -205,13 +212,16 @@ function regenerateShifts(pid) {
   return created;
 }
 
+// Arbeitszeit einer eingeteilten Person: Fenster ihres Gewerks; wird das Gewerk in der Schicht nicht mehr gebraucht
+// (z. B. BA, nachdem die Vorstellung zum Gastspiel wurde), gilt die Schichtzeit statt 0 Stunden
+function asgWindow(shift, gw) { const w = gwWindow(shift, gw); return w[1] > w[0] ? w : shiftWin(shift); }
 // Kommzeit/Ende je Gewerk (feste Vorlaufzeiten, Kassenende, Arbeitstagende), Ist-Zeiten gehen vor
 function arrival(shift, gw, asg) {
   if (asg && asg.lock_arrive) return asg.lock_arrive; // beim Freigeben des Monats festgeschrieben
   if (asg && asg.arrive) return asg.arrive;
-  return toT(gwWindow(shift, gw)[0]);
+  return toT(asgWindow(shift, gw)[0]);
 }
-function endOf(shift, gw, asg) { return asg?.lock_end || asg?.plan_end || toT(gwWindow(shift, gw)[1]); } // plan_end: Ende laut übernommenem Schichtplan
+function endOf(shift, gw, asg) { return asg?.lock_end || asg?.plan_end || toT(asgWindow(shift, gw)[1]); } // plan_end: Ende laut übernommenem Schichtplan
 // Monat freigeben: Kommzeit, Ende und Stundensatz jeder Einteilung festschreiben, damit spätere Änderungen
 // (Spielplan, Vorlaufzeiten, Stundensätze, Schichtzeiten) die abgerechneten Stunden nicht mehr verändern
 function freezeMonth(month, on) {

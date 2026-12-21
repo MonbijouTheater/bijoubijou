@@ -280,3 +280,35 @@ test('Login-Sperre: nach 5 falschen PINs 15 min Pause (nur für diese Adresse)',
   assert.equal(ok.status, 429, 'auch die richtige PIN wird während der Sperre abgelehnt');
   await login('1111', '10.77.77.77'); // andere Adresse geht weiter
 });
+
+// ---------------- Schichtmuster: Gastspiel nachträglich ----------------
+
+test('Gastspiel nachträglich: leerer BA-Platz fällt weg, auch wenn schon jemand eingeteilt ist; eingeteilte BA behält ihre Stunden', async () => {
+  const cora = (await call(admin, 'POST', '/api/people', { name: 'Cora Test', pin: '3333', gewerke: [ids.BA] })).body.id;
+  const perf = (date, title, audience) => call(admin, 'POST', '/api/performances', { date, time: '19:30', title, audience });
+  const shiftOn = async (date) => (await call(admin, 'GET', `/api/shifts?from=${date}&to=${date}`)).body.shifts.find(s => s.date === date);
+  const ba = (s) => s.gewerke.find(g => g.gewerk.short === 'BA');
+  const toGast = async (date) => {
+    const old = (await call(admin, 'GET', '/api/performances')).body.find(p => p.date === date);
+    assert.equal((await call(admin, 'DELETE', `/api/performances/${old.id}`)).status, 200);
+    assert.equal((await perf(date, 'Theatersport', 'Wilhelmhütte · Gastspiel')).status, 200);
+    return shiftOn(date);
+  };
+  // A: nur Kasse eingeteilt → BA-Platz fällt weg, Kasse bleibt
+  await perf('2030-04-08', 'Rotkäppchen', 'Wilhelmhütte · Erwachsene');
+  let s = await shiftOn('2030-04-08');
+  assert.equal(ba(s).demand, 1);
+  await assign(s.id, 'K', ids.anna);
+  s = await toGast('2030-04-08');
+  assert.equal(ba(s).demand, 0, 'kein offener BA-Platz beim Gastspiel');
+  assert.equal(s.gewerke.find(g => g.gewerk.short === 'K').filled, 1);
+  // B: BA schon eingeteilt → Platz bleibt mit ihr besetzt, Stunden = Schichtzeit statt 0
+  await perf('2030-04-09', 'Rotkäppchen', 'Wilhelmhütte · Erwachsene');
+  s = await shiftOn('2030-04-09');
+  await assign(s.id, 'BA', cora);
+  s = await toGast('2030-04-09');
+  assert.equal(ba(s).demand, 1); assert.equal(ba(s).missing, 0);
+  const a = ba(s).assignments[0];
+  assert.deepEqual([a.arrive_calc, a.end_calc], [s.start, s.end]);
+  assert.ok(a.hours > 0);
+});

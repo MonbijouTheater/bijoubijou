@@ -80,7 +80,7 @@ Die App rechnet die Schichten jedes Tages aus dem Spielplan aus, nach dem Muster
 | **Tag** | Nachmittag, wenn der Spieltag lang ist (siehe „Teilen“) | ADL, Kasse, Einlass und BA je Hütte |
 | **Abend** | Abend; an kurzen Tagen die einzige Schicht | ADL, Kasse, Einlass und BA je Hütte |
 
-- **Früh-ADL:** Die ADL der Hütte mit dem spätesten Schulstück kommt 120 min vor dem ersten Stück (meist 07:30), die zweite 60 min vor dem ersten Stück ihrer Hütte (meist 08:30). Beide bleiben bis 120 min nach dem letzten Stück ihrer Hütte (11:30 bzw. 13:00).
+- **Früh-ADL:** Die ADL der Hütte mit dem spätesten Schulstück kommt 120 min vor dem ersten Stück (meist 07:30), die zweite 60 min vor dem ersten Stück ihrer Hütte (meist 08:30). Beide bleiben bis 120 min nach dem letzten Stück ihrer Hütte: 13:00, wenn dort um 11:00 gespielt wird (auch die zweite ADL), sonst 11:30.
 - **ADL und Kasse** gelten für beide Hütten: Beginn = erstes Stück des Tages − Vorlauf, Ende = letztes Stück + „Ende nach letztem Stück“.
 - **Einlass und BA** planen **je Hütte** (Wilhelm, Jakob): Beginn = erstes Stück dieser Hütte − Vorlauf, Ende = letztes Stück dieser Hütte + „Ende nach letztem Stück“. Spielen beide Hütten, gibt es je zwei Plätze. Wer eingeteilt wird, bekommt die Zeiten des ersten freien Platzes (z. B. Einlass Wilhelm 13:00–17:15, Einlass Jakob 14:30–20:45). Die Hütte kommt aus „Spielplan neu“; fehlt sie, gilt die übliche Uhrzeit (17:00/19:00/21:00 Jakob, 17:30/19:30/21:15 Wilhelm).
 
@@ -93,10 +93,11 @@ Die App rechnet die Schichten jedes Tages aus dem Spielplan aus, nach dem Muster
 
 Alle Werte stehen in **Einstellungen → Gewerke** und lassen sich dort ändern. Ist „Ende nach letztem Stück“ leer, gilt Spieldauer (Standard 60 min) + Nachlauf (Standard 90 min) aus den Regeln.
 
-- **Teilen:** Ist ein Fenster (bei Einlass/BA: das Fenster einer Hütte) länger als sein „Teilen ab“, wird es in der Mitte (auf 15 min gerundet) in Tag- und Abendschicht geteilt. Kürzere Fenster kommen ganz in die Schicht, in der sie beginnen. Übergabe der ADL ist die Mitte ihres Fensters. Unter „Arbeitstag teilen“ lässt sich das Teilen ganz ausschalten.
+- **Teilen:** Ist ein Fenster (bei Einlass/BA: das Fenster einer Hütte) länger als sein „Teilen ab“, wird es in der Mitte (auf 15 min gerundet) in Tag- und Abendschicht geteilt. Kürzere Fenster kommen ganz in die Schicht, in der sie beginnen. Beispiel: Spielt Jakob 17:00–21:00, machen Einlass und BA Jakob je eine Person durchgehend (16:00–22:45). Übergabe der ADL ist die Mitte ihres Fensters. Unter „Arbeitstag teilen“ lässt sich das Teilen ganz ausschalten.
 - **Schichtzeit** = Zeit der ADL (wie im Schichtplan). Einlass, BA und Kasse haben ihre eigenen Zeiten und können davor beginnen oder danach enden.
 - **Gastspiele** (Theatersport, Knack den Fall, Stand-up, Shakespeare, Christmas Carol) bringen ihre eigene Bühnencrew mit: ADL, Kasse und Einlass planen sie ein, die **BA nicht**. Ein Gastspiel allein (z. B. Theatersport am Montag) braucht also 3 Personen. Erkannt wird ein Gastspiel an der Zielgruppe „Gastspiel“ oder am Titel.
 - **Vermietungen** (Titel enthält „Vermietung“) besetzen wir nicht. Ein Tag nur mit Vermietung bekommt keine Schicht.
+- **Wird eine Vorstellung nachträglich zum Gastspiel**, fällt der BA-Platz auch in Schichten weg, in denen schon andere eingeteilt sind. Wer dort schon als BA eingeteilt ist, bleibt eingeteilt und bekommt die Schichtzeit angerechnet.
 - **Ferien** ohne Schulvorstellungen stehen unter „Keine Schulvorstellungen“ (z. B. `12-23..01-03`). Dann zählen Vormittagsstücke wie am Wochenende zur Tagschicht.
 - **Von Hand geänderte Schichten** (Zeiten oder Besetzung) werden beim Neuberechnen nicht überschrieben. Die Zeit jedes Gewerks wird auf die Schicht zugeschnitten.
 - **Fester Plan:** Schichten, die per „Schichtplan 1:1 übernehmen“ aus der Excel kamen (Nov./Dez. 2026), und vergangene Tage ändert die App nie automatisch.
@@ -175,7 +176,7 @@ DATA_DIR=/tmp/bb-test PORT=3998 BACKUP_HOURS=0 node server.js
 ## Tests
 
 ```bash
-node --test               # ca. 1 Sekunde, 24 Tests
+node --test               # ca. 1 Sekunde, 27 Tests
 ```
 
 Die Tests starten einen eigenen Server mit leerer Test-Datenbank in einem Temp-Ordner. Die echte Datenbank in `data/` bleibt unberührt. Geprüft werden über die Schnittstelle: Stundenberechnung, Ein-/Auschecken, Monatssperre, Warnungen, CSV, Rechte (Mitarbeitende vs. Admin), Datenschutz und Login-Sperre. `test/muster.test.js` prüft die Schichtregeln ab Januar (Früh-ADL, Teilung, Einlass und BA je Hütte, Gastspiele, Vermietung).
