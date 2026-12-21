@@ -6,6 +6,18 @@ Sie läuft auf einem Mac (oder jedem Rechner mit Node 22.5 oder neuer). Einen Da
 
 > **Betrieb, Update, Backup, Monatsabschluss und Hilfe bei Fehlern:** siehe [docs/betrieb.md](docs/betrieb.md).
 
+## Auf einen Blick
+
+| Was | Wo |
+|---|---|
+| **Echtbetrieb (das Team nutzt diese App)** | Server-Mac von Sebastian, im Dauerbetrieb, von außen über Tailscale mit https (Port 8443). Nur dort liegen die echten Daten. |
+| **Kopien zum Ausprobieren** | Jeder andere Mac mit diesem Ordner, z. B. `localhost:3080`. Eigene Datenbank, hat mit dem Echtbetrieb nichts zu tun. |
+| **Code** | GitHub, Repo `MonbijouTheater/bijoubijou`, Branch `main`. |
+| **Spielplan-Quelle** | Google-Tabelle „Spielplan neu“ → privates Repo `MonbijouTheater/monbijou-intern` (`spielplan.json`, stündlich). |
+| **Daten** | `data/huettenplan.sqlite` auf dem Server-Mac, Backups in `data/backups/`. Nie in Git. |
+
+Eine Änderung am Code kommt so in den Echtbetrieb: Änderung speichern → nach `main` mergen → auf dem Server-Mac **Einstellungen → Update** klicken (siehe [Entwicklung](#entwicklung)).
+
 ## Schnellstart
 
 **Am Mac (empfohlen):** Doppelklick auf `bijoubijou starten.command`. Das Fenster
@@ -94,6 +106,13 @@ Alle Werte stehen in **Einstellungen → Gewerke** und lassen sich dort ändern.
 - Unter **Stunden** gelb markiert: Abweichung vom Plan über 15 min, „nicht ausgecheckt“, „ohne Check-in“ (erst ab dem Datum unter **Einstellungen → Check-in ab**, voreingestellt 14.12.2026).
 - Werkstudent:innen: Budget pro Woche in den Stammdaten pflegen (20 h in der Vorlesungszeit).
 
+**Warum es so gebaut ist (Entscheidungen):**
+- **Der Schichtplan Dezember 2026 ist die Vorlage** für alle späteren Monate. Der November war die Anlaufphase und gilt nicht als Vorlage.
+- **Angleichen statt löschen:** Seit 14.12.2026 wird eingecheckt. Ein Import oder eine Neuberechnung darf deshalb keine Einteilungen mit Check-in, Bericht oder Aufgaben löschen, sonst gehen Stunden verloren.
+- **Hütte einer Vorstellung:** kommt aus der Zielgruppe („Jacobhütte · …“). Fehlt sie, entscheidet die Uhrzeit. Bei gleicher Uhrzeit spielen beide Hütten.
+- **Wer nicht geteilt wird, bleibt in der Schicht, in der er anfängt.** Eine Verteilung nach der Mitte des Fensters ergab falsche Schichten und wurde verworfen.
+- **Schichtzeit = ADL-Zeit.** Ein Gesamtfenster aller Gewerke (z. B. 12:00–20:45) war verwirrend.
+
 ## Spielplan aktuell halten
 
 - **Spielplan → „Aus „Spielplan neu“ aktualisieren“** liest die Google-Tabelle „Spielplan neu“. Das private Repo `MonbijouTheater/monbijou-intern` wandelt sie stündlich in `spielplan.json` um. Zuerst kommt eine Vorschau (neue Termine, wegfallende Termine, geänderte Titel). Übernommen wird erst nach Bestätigung, und nur ab morgen. Von Hand oder per CSV eingetragene Vorstellungen bleiben. Darstellernamen werden nicht übernommen.
@@ -120,27 +139,63 @@ Immer erst **„Prüfen“**, dann **„Übernehmen“**. Namen landen nur in de
 - **Plan → „Dienstplan vorschlagen“:** verteilt nur **offene** Plätze im gewählten Zeitraum und zeigt vorher die Stunden je Person und Woche. Beachtet: Gewerke (Hauptgewerke zuerst), Sperrtage, Verfügbarkeit, Wochen- und Monatsbudget, Schichtlänge (höchstens 8 h, einstellbar), 11 h Ruhezeit, einen freien Tag pro Woche, „24.12./31.12. nur einer“. Leute mit „Schichten fix“ und die Leitung teilt er nie ein. Bestehende Einteilungen ändert er nie. Erst „Übernehmen“ schreibt in den Plan.
 - **Besetzung je Schicht (Standard):** Kasse 1, ADL 1, Einlass 1 und BA 1 **je spielender Hütte**. Frühschicht: eine ADL je Hütte mit Schulvorstellung.
 
+## Entwicklung
+
+**Ablauf einer Änderung:**
+1. Vor dem Arbeiten den neuesten Stand holen: `git fetch origin main && git merge origin/main` (in Claude Code macht das ein Start-Hook in `.claude/sync-main.sh` automatisch).
+2. Ändern und `node --test` laufen lassen.
+3. Neue Funktionen oder geänderte Regeln kurz hier in der README nachtragen, Betriebsthemen in `docs/betrieb.md`.
+4. Speichern: Dribbler legt einen PR auf GitHub an und mergt ihn nach `main`.
+5. Auf dem Server-Mac **Einstellungen → Update** klicken. Erst dann sieht das Team die Änderung.
+
+**Mehrere Chats gleichzeitig:** Jeder Chat ändert nur „seine“ Registerkarte (Funktion `viewPlan`, `viewMine`, … in `public/app.js`) und den passenden Teil in `server.js`. Die Liste steht in `CLAUDE.md`. Neue CSS-Regeln bekommen ein eigenes Präfix (z. B. `.sp-` für Spielplan).
+
+**Ausprobieren ohne echte Daten:** Eine Kopie der Datenbank anlegen und auf einem freien Port starten, z. B.
+
+```bash
+mkdir -p /tmp/bb-test && sqlite3 data/huettenplan.sqlite "VACUUM INTO '/tmp/bb-test/huettenplan.sqlite'"
+DATA_DIR=/tmp/bb-test PORT=3998 BACKUP_HOURS=0 node server.js
+```
+
+**Einstellungen beim Start (Umgebungsvariablen):**
+
+| Variable | Bedeutung | Standard |
+|---|---|---|
+| `PORT` | Port der App | 3080 |
+| `DATA_DIR` | Ordner mit der Datenbank | `data/` |
+| `BACKUP_HOURS` / `BACKUP_KEEP_DAYS` / `BACKUP_DIR` | automatisches Backup: alle wie viele Stunden (0 = aus), wie lange aufheben, wohin | 4 / 30 / `data/backups/` |
+| `GITHUB_TOKEN` | Schlüssel für „Spielplan neu“, falls keiner in der App gespeichert ist und `gh` fehlt | – |
+| `BB_RESTART` | `1` im Dauerbetrieb: nach einem Update beendet sich der Server, launchd startet ihn neu | – |
+| `BB_TEST` | nur für Tests: Server-Uhr lässt sich verstellen | – |
+
+**Schichtregeln ändern:** Die Regeln stehen in `muster.js` (Früh/Tag/Abend, Einlass und BA je Hütte) und `computeDayPlan` in `server.js`. Muss die echte Datenbank dabei einmalig umgestellt werden (z. B. neue Standardwerte bei den Gewerken), kommt in `server.js` ein neuer Block nach dem Muster `zeitlogik_v6` dazu (nächster: `zeitlogik_v7`). Er läuft genau einmal beim Start nach dem Update, setzt `needs_generate` und baut nur automatisch angelegte Schichten **ohne** Einteilung neu auf. Fester Plan, von Hand geänderte Schichten und Vergangenes bleiben.
+
 ## Tests
 
 ```bash
 node --test               # ca. 1 Sekunde, 22 Tests
 ```
 
-Die Tests starten einen eigenen Server mit leerer Test-Datenbank in einem Temp-Ordner. Die echte Datenbank in `data/` bleibt unberührt. Geprüft werden über die Schnittstelle: Stundenberechnung, Ein-/Auschecken, Monatssperre, Warnungen, CSV, Rechte (Mitarbeitende vs. Admin), Datenschutz und Login-Sperre.
+Die Tests starten einen eigenen Server mit leerer Test-Datenbank in einem Temp-Ordner. Die echte Datenbank in `data/` bleibt unberührt. Geprüft werden über die Schnittstelle: Stundenberechnung, Ein-/Auschecken, Monatssperre, Warnungen, CSV, Rechte (Mitarbeitende vs. Admin), Datenschutz und Login-Sperre. `test/muster.test.js` prüft die Schichtregeln ab Januar (Früh-ADL, Teilung, Einlass und BA je Hütte).
 
 Die Server-Uhr lässt sich nur im Testmodus (`BB_TEST=1`) über `POST /__test/clock` verstellen. Mit `BB_TEST_LOG=1 node test/api.test.js` erscheinen zusätzlich die Fehlermeldungen des Servers.
 
 ## Dateien
 
 ```
-server.js                    Server + Schnittstelle (Node, SQLite eingebaut)
+server.js                    Server + Schnittstelle (Node, SQLite eingebaut), Schichten aus dem Spielplan
+muster.js                    Schichtmuster ab Januar (Früh/Tag/Abend, Einlass und BA je Hütte)
 planer.js                    Dienstplan-Vorschlag
-importer.js, xlsx.js         Einlesen von Personalliste und Excel
-public/                      Oberfläche (index.html, app.js, i18n.js, style.css)
-test/api.test.js             automatische Tests
+importer.js, xlsx.js         Einlesen von Personalliste und Excel, „Schichtplan 1:1 übernehmen“
+public/                      Oberfläche (index.html, app.js, i18n.js = Englisch, style.css)
+test/api.test.js             automatische Tests über die Schnittstelle
+test/muster.test.js          Tests der Schichtregeln
 data/spielplan-seed.json     Spielplan für den ersten Start
 data/huettenplan.sqlite      alle Daten (wird beim Start angelegt, nie committen)
-docs/betrieb.md              Betriebs-Handbuch: Update, Backup, Monatsabschluss, Fehlerhilfe
+data/backups/                automatische Backups (nie committen)
+docs/betrieb.md              Betriebs-Handbuch: Update, Backup, Monatsabschluss, Saisonwechsel, Fehlerhilfe
+docs/design/                 Design-Entwürfe A–C (A „Mac-Fenster“ ist umgesetzt)
+CLAUDE.md, .claude/          Hinweise und Start-Hook für Claude Code
 bijoubijou starten.command   Start per Doppelklick (mit automatischem Update)
 bijoubijou im Netzwerk oeffnen.command   App eines anderen Macs im WLAN öffnen
 bijoubijou online teilen.command         vorübergehend per https-Link teilen
